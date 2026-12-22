@@ -11,7 +11,7 @@
   "openTitle": "開く", "saveTitle": "名前を付けて保存", "exportTitle": "画像として保存", "fileName": "ファイル名:", "openButton": "開く", "saveButton": "保存",
   "ok": "OK", "cancel": "キャンセル", "doSave": "保存する", "dontSave": "保存しない",
   "askSave": "「{name}」への変更を保存しますか？", "overwrite": "「{name}」は既にあります。上書きしますか？",
-  "loadFailed": "読み込めませんでした", "notMap": "マインドマップのファイルではありません", "saveFailed": "保存できませんでした", "copyFailed": "コピーできませんでした",
+  "loadFailed": "読み込めませんでした", "notMap": "マインドマップのファイルではありません", "saveFailed": "保存できませんでした", "hugeImage": "図が大きいため、保存した画像は Kingy では開けません。保存しますか？", "copyFailed": "コピーできませんでした",
   "badName": "この名前は使えません", "noFile": "ファイルが見つかりません",
   "userSpace": "ユーザー領域", "usbDrive": "USB ドライブ"
 }

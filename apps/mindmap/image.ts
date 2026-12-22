@@ -1,10 +1,12 @@
 // 図を PNG にする。大きな図でもメモリを使いすぎないように、少しずつ描いて圧縮する
-import { bounds, draw } from "./draw.ts";
+import { bounds, draw, type Rect } from "./draw.ts";
 import type { Box } from "./layout.ts";
 
 const BAND = 256; // 一度に描く行数
 const MARGIN = 16;
-const SHARP = 16_000_000; // 2 倍の大きさで書き出す画素数の上限
+// Kingy が開ける PNG の大きさ
+const MAX_SIDE = 16384;
+const MAX_PIXELS = 16_000_000;
 
 async function compress(format: CompressionFormat, parts: Iterable<Uint8Array>): Promise<Uint8Array> {
   const { readable, writable } = new CompressionStream(format);
@@ -28,12 +30,22 @@ async function chunk(type: string, data: Uint8Array): Promise<Uint8Array[]> {
   return [uint32(data.length), name, data, gzip.slice(-8, -4).reverse()];
 }
 
-export async function toPng(boxes: Map<number, Box>): Promise<ArrayBuffer> {
+function areaOf(boxes: Map<number, Box>): Rect {
   const { x, y, w, h } = bounds(boxes.values());
   const [left, top] = [Math.floor(x) - MARGIN, Math.floor(y) - MARGIN];
-  const [across, down] = [Math.ceil(x + w) + MARGIN - left, Math.ceil(y + h) + MARGIN - top];
-  const scale = across * down * 4 <= SHARP ? 2 : 1;
-  const [width, height] = [across * scale, down * scale];
+  return { x: left, y: top, w: Math.ceil(x + w) + MARGIN - left, h: Math.ceil(y + h) + MARGIN - top };
+}
+
+// 上限に収まる倍率
+const fit = ({ w, h }: Rect): number => Math.min(2, MAX_SIDE / Math.max(w, h), Math.sqrt(MAX_PIXELS / (w * h)));
+
+export const opensInKingy = (boxes: Map<number, Box>): boolean => fit(areaOf(boxes)) >= 1;
+
+export async function toPng(boxes: Map<number, Box>): Promise<ArrayBuffer> {
+  const area = areaOf(boxes);
+  const { x: left, y: top, w: across } = area;
+  const scale = Math.max(1, fit(area)); // 文字が読めなくなるので、1 倍より小さくはしない
+  const [width, height] = [Math.floor(across * scale), Math.floor(area.h * scale)];
 
   const canvas = document.createElement("canvas");
   canvas.width = width;

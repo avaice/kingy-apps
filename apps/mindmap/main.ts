@@ -1,5 +1,5 @@
 import { baseName, cancelFile, chooseFile, choosing } from "./files.ts";
-import { toPng } from "./image.ts";
+import { opensInKingy, toPng } from "./image.ts";
 import { CENTER, layout, lighterSide, NORMAL, sizeOf, type Box } from "./layout.ts";
 import { type MindMap, parse, serialize } from "./mm.ts";
 import { all, change, clean, copy, count, fromOutline, insert, lineage, remove, setFolded, topic, toOutline, type Side, type Topic } from "./tree.ts";
@@ -132,14 +132,18 @@ function cancel(): void {
   if (before) show(before.root, before.selected);
 }
 
-function commit(): void {
-  if (editing === null) return;
+// 編集を決める。足したばかりのトピックが空なら、足すのをやめて false を返す
+function commit(): boolean {
+  if (editing === null) return true;
   const { id, before } = editing;
   const text = clean(area.value).trim();
-  if (before && text === "") return cancel();
+  if (before && text === "") {
+    cancel();
+    return false;
+  }
   close();
-  if (text === (view.boxes.get(id) as Box).topic.text) return;
-  apply(change(root, id, topic => ({ ...topic, text, rich: "" })), id, before ?? undefined);
+  if (text !== (view.boxes.get(id) as Box).topic.text) apply(change(root, id, topic => ({ ...topic, text, rich: "" })), id, before ?? undefined);
+  return true;
 }
 
 function edit(): void {
@@ -349,6 +353,7 @@ async function openFile(): Promise<void> {
 async function exportImage(): Promise<void> {
   const file = await chooseFile(t("exportTitle"), true, ".png", path, path === null ? root.text : baseName(path).replace(/\.mm$/i, ""));
   if (file === null) return;
+  if (!opensInKingy(view.boxes) && await message(t("hugeImage"), [{ label: t("doSave"), value: "yes" }, { label: t("cancel"), value: "" }]) !== "yes") return;
   const ok = await work("exporting", async () => os.writeFile(file, await toPng(view.boxes)));
   if (!ok) await message(t("saveFailed"));
 }
@@ -437,18 +442,18 @@ for (const [id, items] of Object.entries(MENUS)) {
 }
 
 // ---- ツールバー ----
-function press(e: HTMLElement, title: string, run: () => void): HTMLElement {
+// always でないものは、空のトピックを足すのをやめたときは、もとのトピックに働かないように実行しない
+function press(e: HTMLElement, title: string, run: () => void, always = false): HTMLElement {
   e.title = title;
   e.addEventListener("mousedown", (m: MouseEvent) => m.preventDefault()); // フォーカスを入力欄に残す
   e.addEventListener("click", () => {
     if (busy.count || e.classList.contains("off")) return;
-    commit();
-    run();
+    if (commit() || always) run();
   });
   return e;
 }
 
-function tool(id: string, run: () => void): HTMLElement {
+function tool(id: string, run: () => void, always = false): HTMLElement {
   const e = make("div", "tool");
   e.id = id;
   const icon = make("img", "") as HTMLImageElement;
@@ -456,21 +461,21 @@ function tool(id: string, run: () => void): HTMLElement {
   icon.width = icon.height = 16;
   icon.alt = "";
   e.append(icon);
-  return press(e, t(id), run);
+  return press(e, t(id), run, always);
 }
 
-const zoomLabel = press(make("div", ""), "100%", () => zoomTo(1));
+const zoomLabel = press(make("div", ""), "100%", () => zoomTo(1), true);
 zoomLabel.id = "zoom";
 $("toolbar").append(
   tool("undo", undo), tool("redo", redo), make("i", "sep"),
   tool("child", addChild), tool("sibling", addSibling), tool("delete", removeSelected), make("i", "sep"),
-  ...COLORS.map(color => {
+  ...COLORS.map((color, i) => {
     const e = make("div", "swatch");
     e.dataset.color = color;
     e.style.backgroundColor = color || "#ffffff";
-    return press(e, t(color === "" ? "noColor" : "color"), () => paint(color));
+    return press(e, `${t(color === "" ? "noColor" : "color")} (Ctrl+${i + 1})`, () => paint(color));
   }),
-  make("div", "fill"), tool("zoomOut", () => zoomBy(-1)), zoomLabel, tool("zoomIn", () => zoomBy(1)),
+  make("div", "fill"), tool("zoomOut", () => zoomBy(-1), true), zoomLabel, tool("zoomIn", () => zoomBy(1), true),
 );
 
 // ---- マウス ----
@@ -478,6 +483,7 @@ interface Drop { parent: Topic; before: Topic | null; side: Side } // before の
 
 let held: { start: Point; last: Point; box: Box | null } | null = null; // 押している所
 let drop: Drop | null = null;
+let aimed: number | null = null; // 最後にボタンを押した所にあったトピック
 let edge = 0; // ドラッグ中に端でスクロールするタイマー
 
 function hover(p: Point | null): void {
@@ -524,7 +530,7 @@ function land(moving: Topic): void {
   if (from >= 0 && (moving.side === side || parent !== root) && (before ? list[from + 1] === before : from === list.length - 1)) return;
   apply(change(remove(root, moving.id), parent.id, p => {
     const rest = p.children;
-    return { ...p, folded: false, children: rest.toSpliced(before ? rest.indexOf(before) : rest.length, 0, { ...moving, side }) };
+    return { ...p, folded: false, children: rest.toSpliced(before ? rest.findIndex(c => c.id === before.id) : rest.length, 0, { ...moving, side }) };
   }), moving.id);
 }
 
@@ -543,18 +549,19 @@ surface.addEventListener("mousedown", (e: MouseEvent) => {
   if (busy.count || held) return;
   e.preventDefault();
   area.focus();
+  // 編集を決めると配置が変わるので、押した所を先に調べる
+  const screen = pointOf(e), knob = knobAt(toMap(screen))?.topic.id;
+  aimed = knob === undefined ? boxAt(toMap(screen))?.topic.id ?? null : null;
   if (menu.owner !== "") return; // メニューが開いていたら、閉じるだけ
   commit();
-  const screen = pointOf(e), p = toMap(screen);
-  const knob = knobAt(p);
-  if (knob && e.button === 0) return toggle(knob.topic.id);
-  const box = boxAt(p);
+  if (knob !== undefined && e.button === 0) return toggle(knob);
+  const box = aimed === null ? null : view.boxes.get(aimed) ?? null;
   if (box) {
     selected = box.topic.id;
     render();
   }
   if (e.button !== 0) return;
-  held = { start: p, last: screen, box };
+  held = { start: toMap(screen), last: screen, box };
   if (!box?.parent) return;
   edge = window.setInterval(() => {
     if (!view.drag || !held) return;
@@ -586,16 +593,14 @@ document.addEventListener("mouseup", (e: MouseEvent) => {
   if (e.button === 0 && held) release(true);
 });
 
-surface.addEventListener("dblclick", (e: MouseEvent) => {
-  const p = toMap(pointOf(e));
-  if (!busy.count && !knobAt(p) && boxAt(p)) edit();
+surface.addEventListener("dblclick", () => {
+  if (!busy.count && aimed === selected) edit();
 });
 
 surface.addEventListener("contextmenu", (e: MouseEvent) => {
   e.preventDefault();
-  const box = busy.count ? null : boxAt(toMap(pointOf(e)));
-  if (!box) return;
-  selected = box.topic.id;
+  if (busy.count || aimed === null || !view.boxes.has(aimed)) return;
+  selected = aimed;
   render();
   showMenu(e.clientX, e.clientY, topicItems(), "topic");
 });
@@ -615,6 +620,7 @@ const CTRL: Record<string, () => void> = {
 const CTRL_TOPIC: Record<string, () => void> = {
   z: undo, y: redo, x: () => void cut(), c: () => void copySelected(), v: () => void paste(),
   ArrowUp: () => moveBy(-1), ArrowDown: () => moveBy(1),
+  ...Object.fromEntries(COLORS.map((color, i) => [String(i + 1), (): void => paint(color)])),
 };
 
 // 使ったキーなら true
