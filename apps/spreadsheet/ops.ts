@@ -57,7 +57,10 @@ export function copy(book: Book, sheet: Sheet, rect: Rect): Copied {
   for (const part of visible(sheet, area)) for (let r = part.r1; r <= part.r2; r++) rows.push(r);
   const place = new Map(rows.map((r, i) => [r, i]));
   const cells: Copied["cells"] = [];
-  for (const [r, c, cell] of sheet.cells(area)) if (place.has(r)) cells.push([place.get(r) as number, c - area.c1, { ...cell }]);
+  // 一部だけを写した配列数式は、値にする
+  const split = (r: number, c: number, { span }: Cell): boolean => span !== undefined
+    && (sheet.filtered.size > 0 || !contains(area, { r1: r - span.r, c1: c - span.c, r2: r - span.r + span.h - 1, c2: c - span.c + span.w - 1 }));
+  for (const [r, c, cell] of sheet.cells(area)) if (place.has(r)) cells.push([place.get(r) as number, c - area.c1, split(r, c, cell) ? { v: cell.v, s: cell.s } : { ...cell }]);
   const lines: string[][] = rows.map(() => []);
   for (const [r, c, cell] of cells) lines[r][c] = quoted(show(cell.v, book.styles[cell.s].format).text, "\t");
   const width = area.c2 - area.c1 + 1;
@@ -181,7 +184,10 @@ export function fill(book: Book, sheet: Sheet, source: Rect, target: Rect, plain
   const lanes = vertical ? [source.c1, source.c2] : [source.r1, source.r2];
   for (let lane = lanes[0]; lane <= lanes[1]; lane++) {
     const at = (n: number): [number, number] => (vertical ? [source.r1 + n, lane] : [lane, source.c1 + n]);
-    const cells = Array.from({ length: size }, (_, i) => sheet.get(...at(i)));
+    const cells = Array.from({ length: size }, (_, i) => {
+      const cell = sheet.get(...at(i));
+      return cell?.span ? { v: cell.v, s: cell.s } : cell;
+    });
     const styles = Array.from({ length: size }, (_, i) => sheet.styleAt(...at(i)));
     const next = plain || cells.some(cell => cell === undefined || cell.f !== undefined || cell.v === null) ? null : series(cells.map(cell => (cell as Cell).v), isDate(book.styles[styles[0]].format), step);
     for (let n = from; n <= to; n++) {
@@ -236,10 +242,21 @@ export const shownText = (book: Book, sheet: Sheet, r: number, c: number): strin
   return cell ? show(cell.v, book.styles[cell.s].format).text : "";
 };
 
-// 上の行をまとめて計算する、合計などの行か
+// 列の上の行をまとめて集計する数式なら、その範囲
+function totals(sheet: Sheet, r: number, c: number): Rect | null {
+  const f = sheet.get(r, c)?.f;
+  if (f === undefined) return null;
+  const found = references(f);
+  if (found.length !== 1 || !/^(SUM|SUBTOTAL|AGGREGATE|AVERAGE|COUNT|COUNTA|MAX|MIN)\((\d+,){0,2}$/i.test(f.slice(0, found[0].start)) || f.slice(found[0].end) !== ")") return null;
+  const { ref } = found[0];
+  return ref.sheet === null && ref.c1 === c && ref.c2 === c && ref.r2 < r ? ref : null;
+}
+
+// 先頭からのすべての行を集計する、合計などの行か。前の行までの累計は、データの行とみなす
 export function isTotal(sheet: Sheet, r: number, rect: Rect): boolean {
-  for (const [, , cell] of sheet.cells({ ...rect, r1: r, r2: r })) {
-    if (cell.f !== undefined && references(cell.f).some(({ ref }) => ref.sheet === null && ref.kind === "range" && ref.r1 >= rect.r1 && ref.r1 < ref.r2 && ref.r2 < r && ref.c1 <= rect.c2 && ref.c2 >= rect.c1)) return true;
+  for (let c = rect.c1; c <= Math.min(rect.c2, sheet.extent.c); c++) {
+    const sum = totals(sheet, r, c);
+    if (sum && sum.r1 <= rect.r1 + 1 && sum.r1 < sum.r2 && totals(sheet, sum.r2, c) === null) return true;
   }
   return false;
 }

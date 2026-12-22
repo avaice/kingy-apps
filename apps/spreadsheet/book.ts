@@ -2,9 +2,12 @@
 import { rewrite, ROWS, COLS, shiftRect, overlaps, type Rect, type Ref } from "./refs.ts";
 import type { Value } from "./values.ts";
 
+export interface Span { r: number; c: number; h: number; w: number }
+
 // 数式のセルの v は計算の結果。それ以外の項目は、作ったあとで変えない
 // raw は CSV にあった文字。表示する文字と違うときだけ、読んだときの書式と一緒に持つ
-export interface Cell { v: Value; f?: string; array?: boolean; s: number; raw?: { text: string; s: number } }
+// span は、複数のセルにまたがる配列数式の中での位置と全体の大きさ。どのセルも同じ数式を持つ
+export interface Cell { v: Value; f?: string; array?: boolean; span?: Span; s: number; raw?: { text: string; s: number } }
 
 export interface Style {
   font: string; size: number; bold: boolean; italic: boolean; under: boolean; strike: boolean;
@@ -149,6 +152,7 @@ export class Book {
   #base = 0; // 履歴の始まりの状態の番号
   #view: () => unknown;
   #changed: (changes: Change[], structural: boolean) => void;
+  refused = (): void => {}; // 配列数式の一部だけを変えようとして、取り消した後
 
   // view は元に戻すときに一緒に戻す画面の状態（選択範囲など）。changed は変更のたびに呼ばれる
   constructor(view: () => unknown, changed: (changes: Change[], structural: boolean) => void) {
@@ -205,10 +209,17 @@ export class Book {
     if (this.#open !== null) return run();
     const before = this.#view();
     const changes: Change[] = this.#open = [];
+    const cancel = (): void => {
+      for (let i = changes.length; i-- > 0;) this.#apply(changes[i], false);
+    };
     try {
       run();
+      if (changes.some(change => ("sheet" in change ? change.before?.span ?? change.after?.span : change.key === "rows")) && this.#split()) {
+        cancel();
+        return this.refused();
+      }
     } catch (e) {
-      for (let i = changes.length; i-- > 0;) this.#apply(changes[i], false);
+      cancel();
       throw e;
     } finally {
       this.#open = null;
@@ -228,9 +239,32 @@ export class Book {
     this.#notify(changes);
   }
 
+  // 一部が欠けた配列数式があるか
+  #split(): boolean {
+    for (const sheet of this.sheets) {
+      let rest = 0;
+      for (const [r, row] of sheet.rows) {
+        for (const [c, { f, span }] of row) {
+          if (span === undefined) continue;
+          rest++;
+          if (span.r > 0 || span.c > 0) continue;
+          for (let i = 0; i < span.h; i++) {
+            for (let j = 0; j < span.w; j++) {
+              const other = sheet.get(r + i, c + j);
+              if (other === undefined || other.f !== f || other.span?.r !== i || other.span.c !== j) return true;
+            }
+          }
+          rest -= span.h * span.w;
+        }
+      }
+      if (rest !== 0) return true;
+    }
+    return false;
+  }
+
   set(sheet: Sheet, r: number, c: number, cell: Cell | undefined): void {
     const before = sheet.get(r, c);
-    if (before === cell || before && cell && before.f === cell.f && before.s === cell.s && before.array === cell.array && (cell.f !== undefined || before.v === cell.v)) return;
+    if (before === cell || before && cell && before.f === cell.f && before.s === cell.s && before.array === cell.array && before.span === cell.span && (cell.f !== undefined || before.v === cell.v)) return;
     this.#record({ sheet, r, c, before, after: cell });
   }
 

@@ -21,6 +21,7 @@ const places = new Map<Sheet, { state: State; x: number; y: number }>(); // シ�
 const head = { r: 0, c: 0 }; // 選択範囲の、動かしている側の角
 
 export const book: Book = new Book((): Shown => ({ sheet: view.sheet, state: view.state }), changed);
+book.refused = () => void message(t("partOfArray"));
 export const engine = new Engine(book);
 export const view: View = new View($("grid"), book);
 export const editor: Editor = new Editor({ view, book, enter, leave: refresh, show });
@@ -276,6 +277,17 @@ async function enter(text: string, all: boolean): Promise<boolean> {
     return false;
   }
   book.edit(() => {
+    const span = sheet.get(r, c)?.span;
+    if (span && cell?.f !== undefined) {
+      // 配列数式は、全体を書き換える
+      for (let i = 0; i < span.h; i++) {
+        for (let j = 0; j < span.w; j++) {
+          const at: [number, number] = [r - span.r + i, c - span.c + j], old = sheet.get(...at) as Cell;
+          book.set(sheet, ...at, { ...old, v: null, f: cell.f });
+        }
+      }
+      return;
+    }
     book.set(sheet, r, c, cell);
     if (all) {
       for (const area of view.state.areas.flatMap(area => parts(sheet, area))) {

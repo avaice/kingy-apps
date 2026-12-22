@@ -4,7 +4,7 @@ import { functions, lazy, resized, VOLATILE, type Argument } from "./functions.t
 import { parse, type Node } from "./formula.ts";
 import { keyOf, ROWS, type Rect } from "./refs.ts";
 import { plain, readInput } from "./format.ts";
-import { CellError, CIRCULAR, DIV, NAME, NUM, REF, VALUE, type Value } from "./values.ts";
+import { CellError, CIRCULAR, DIV, NA, NAME, NUM, REF, VALUE, type Value } from "./values.ts";
 
 export class Range implements Rect {
   sheet: Sheet;
@@ -67,6 +67,7 @@ interface Formula {
   array: boolean; // 範囲を 1 つずつ計算した
   state: 0 | 1 | 2; // 計算前、計算中、計算済み
   circular: boolean;
+  result?: Result; // 複数のセルにまたがる配列数式の、全体の結果
 }
 
 interface Watch { r1: number; r2: number; c1: number; c2: number; users: Set<Formula> }
@@ -212,6 +213,8 @@ export class Engine {
     try {
       formula.tree = parse(cell.f as string);
       this.#scan(formula.tree, formula, new Set());
+      const { span } = cell;
+      if (span && (span.r || span.c)) formula.uses.push(new Range(sheet, r - span.r, c - span.c, r - span.r, c - span.c));
     } catch {
       formula.tree = null;
       formula.unknown = true;
@@ -263,7 +266,7 @@ export class Engine {
 
   // 計算できず、ファイルにあった結果を残している数式
   get stale(): Formula[] {
-    return this.#all().filter(({ unknown, cell }) => unknown && cell.v !== null && cell.v !== NAME);
+    return this.#all().filter(({ unknown, cell }) => unknown && !cell.span?.r && !cell.span?.c && cell.v !== null && cell.v !== NAME);
   }
 
   #reset(): void {
@@ -446,6 +449,15 @@ export class Engine {
       cell.v = CIRCULAR;
       return;
     }
+    if (cell.span) {
+      const { span } = cell;
+      const first = this.formula(formula.sheet, formula.r - span.r, formula.c - span.c) ?? formula;
+      if (first === formula || first.result === undefined) first.result = this.#whole(first);
+      const { result } = first;
+      cell.v = (isMany(result) ? result.at(result.height === 1 ? 0 : span.r, result.width === 1 ? 0 : span.c) : result) ?? 0;
+      if (isMany(result) && (span.r >= result.height && result.height > 1 || span.c >= result.width && result.width > 1)) cell.v = NA;
+      return;
+    }
     this.home = formula;
     this.#inner = 0;
     formula.array = cell.array === true;
@@ -459,6 +471,18 @@ export class Engine {
         e = NUM;
       }
       cell.v = e as CellError;
+    }
+  }
+
+  #whole(formula: Formula): Result {
+    this.home = formula;
+    this.#inner = 0;
+    try {
+      return this.evaluate(formula.tree as Node);
+    } catch (e) {
+      if (e instanceof CellError) return e;
+      if (e instanceof RangeError) return NUM;
+      throw e;
     }
   }
 

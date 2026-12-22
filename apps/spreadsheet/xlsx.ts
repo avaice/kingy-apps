@@ -354,11 +354,14 @@ class SheetReader {
   // すべて読んだ後
   done(): void {
     const { sheet } = this;
-    // 複数のセルにまたがる配列数式は、1 つずつの数式に分ける
     for (const { rect, f } of this.#arrays) {
-      this.losses.add("lossArrays");
-      for (const [r, c, cell] of [...sheet.cells(rect)]) {
-        if (cell.f === undefined) sheet.place(r, c, { ...cell, f: `INDEX(${f},${r - rect.r1 + 1},${c - rect.c1 + 1})`, array: true });
+      if ([...sheet.cells(rect)].some(([r, c, cell]) => cell.f !== undefined && (r !== rect.r1 || c !== rect.c1))) continue;
+      const h = rect.r2 - rect.r1 + 1, w = rect.c2 - rect.c1 + 1;
+      for (let r = 0; r < h; r++) {
+        for (let c = 0; c < w; c++) {
+          const old = sheet.get(rect.r1 + r, rect.c1 + c);
+          sheet.place(rect.r1 + r, rect.c1 + c, { v: old?.v ?? null, s: old?.s ?? sheet.styleAt(rect.r1 + r, rect.c1 + c), f, array: true, span: { r, c, h, w } });
+        }
       }
     }
     // 絞り込みで隠れた行は、解除したら戻るようにする
@@ -552,7 +555,8 @@ function writeStyles(book: Book, font: string): string {
       format = known.get(s.format) ?? formats.get(s.format) ?? 164 + formats.size;
       if (format >= 164) formats.set(s.format, format);
     }
-    const align = `${s.h ? ` horizontal="${s.h}"` : ""}${s.v ? ` vertical="${s.v === "middle" ? "center" : s.v}"` : ""}${s.wrap ? ' wrapText="1"' : ""}${s.indent ? ` indent="${s.indent}"` : ""}${(s.align.match(/ \w+="[^"]*"/g) ?? []).filter(text => !(s.h && text.startsWith(" horizontal")) && !(s.v && text.startsWith(" vertical"))).join("")}`;
+    const h = s.h === "center" && s.align.includes("centerContinuous") ? "centerContinuous" : s.h;
+    const align = `${h ? ` horizontal="${h}"` : ""}${s.v ? ` vertical="${s.v === "middle" ? "center" : s.v}"` : ""}${s.wrap ? ' wrapText="1"' : ""}${s.indent ? ` indent="${s.indent}"` : ""}${(s.align.match(/ \w+="[^"]*"/g) ?? []).filter(text => !(s.h && text.startsWith(" horizontal")) && !(s.v && text.startsWith(" vertical"))).join("")}`;
     return `<xf numFmtId="${format}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0"${format ? ' applyNumberFormat="1"' : ""}${fontId ? ' applyFont="1"' : ""}${fillId ? ' applyFill="1"' : ""}${borderId ? ' applyBorder="1"' : ""}${s.quote ? ' quotePrefix="1"' : ""}${align ? ` applyAlignment="1"><alignment${align}/></xf>` : "/>"}`;
   });
   const block = (name: string, list: string[]): string => `<${name} count="${list.length}">${list.join("")}</${name}>`;
@@ -612,8 +616,9 @@ function* writeSheet(book: Book, engine: Engine, sheet: Sheet, active: boolean, 
         out += `<c r="${colName(c)}${r + 1}"${cell.s ? ` s="${cell.s}"` : ""}${kind}`;
         if (cell.f === undefined && value === "" && v === null) out += "/>";
         else {
-          const array = cell.array || engine.spreads(sheet, r, c);
-          out += `>${cell.f === undefined ? "" : `<f${array ? ` t="array" ref="${address(r, c)}"` : ""}>${encode(toFile(cell.f))}</f>`}${v === null ? "" : `<v>${value}</v>`}</c>`;
+          const array = cell.array || engine.spreads(sheet, r, c), { span } = cell;
+          const ref = rectName({ r1: r, c1: c, r2: r + (span?.h ?? 1) - 1, c2: c + (span?.w ?? 1) - 1 });
+          out += `>${cell.f === undefined || span?.r || span?.c ? "" : `<f${array ? ` t="array" ref="${ref}"` : ""}>${encode(toFile(cell.f))}</f>`}${v === null ? "" : `<v>${value}</v>`}</c>`;
         }
         if (out.length > PIECE) {
           yield out;
