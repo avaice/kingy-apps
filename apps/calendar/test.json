@@ -1,0 +1,35 @@
+{
+  "size": [800, 560],
+  "steps": [
+    "wait 200",
+    "key Down", "key Enter", "text Trip", "click #end-day", "key Ctrl+a", "text 2026/1/13", "click #save", "wait 200",
+    "click #add", "text Standup", "click #all-day", "click #start-time", "key Ctrl+a", "text 1000", "click #start-day", "key Ctrl+a", "text 2026/1/5", "click #repeat", "key Down 2", "key Enter", "wait 200",
+    "shot editor",
+    "click #save", "wait 200",
+    "click .event[data-from=\"20472\"]", "click #start-time", "key Ctrl+a", "text 1330", "key Enter", "wait 200",
+    "shot ask",
+    "key Enter", "wait 200",
+    "click .cell[data-day=\"20479\"]", "key Tab", "key Delete", "wait 200",
+    "key Enter", "wait 200",
+    "click .cell[data-day=\"20484\"]", "key Enter", "text Rent", "click #repeat", "key Down 3", "key Enter", "wait 200",
+    "key Tab", "text 2026/4/30", "key Enter", "wait 200",
+    "key Tab", "key Enter", "click #start-day", "key Ctrl+a", "text 2026/1/30", "key Enter", "wait 200",
+    "key Tab 2", "key Enter", "wait 200",
+    "click .cell[data-day=\"20460\"]", "key Enter", "text Run", "click #repeat", "key Down 2", "key Enter", "wait 200",
+    "key Tab", "key Enter", "wait 200",
+    "click .event[data-from=\"20467\"]", "click #repeat", "key Up", "key Enter", "wait 200",
+    "key Tab", "text 2026/1/16", "key Enter", "wait 200",
+    "key Enter", "wait 200",
+    "shot month",
+    "click .cell[data-day=\"20468\"]", "key Tab", "key Delete", "wait 200",
+    "key Tab", "key Enter", "wait 200",
+    "click .cell[data-day=\"20458\"]", "click #week-view", "wait 200",
+    "key Down", "key Enter", "click #start-time", "key Ctrl+a", "text 1030", "click #end-time", "key Ctrl+a", "text 1145", "click #memo", "text Room 2", "key Tab 3", "text Review", "key Ctrl+s", "wait 200",
+    "shot week"
+  ],
+  "expect": [
+    {"text": "#caption", "is": "2026/1/4 - 1/10"},
+    {"text": "#heads .sel .num", "is": "5"},
+    {"file": "appdata/calendar/events.json", "is": "[{\"id\":1,\"title\":\"Trip\",\"memo\":\"\",\"start\":\"2026-01-08\",\"end\":\"2026-01-13\",\"repeat\":\"none\",\"monthDay\":8,\"until\":\"\",\"skip\":[]},{\"id\":2,\"title\":\"Standup\",\"memo\":\"\",\"start\":\"2026-01-05 10:00\",\"end\":\"2026-01-05 11:00\",\"repeat\":\"weekly\",\"monthDay\":5,\"until\":\"\",\"skip\":[\"2026-01-19\",\"2026-01-26\"]},{\"id\":3,\"title\":\"Standup\",\"memo\":\"\",\"start\":\"2026-01-19 13:30\",\"end\":\"2026-01-19 14:30\",\"repeat\":\"none\",\"monthDay\":19,\"until\":\"\",\"skip\":[]},{\"id\":4,\"title\":\"Rent\",\"memo\":\"\",\"start\":\"2026-01-30\",\"end\":\"2026-01-30\",\"repeat\":\"monthly\",\"monthDay\":30,\"until\":\"2026-04-30\",\"skip\":[]},{\"id\":5,\"title\":\"Run\",\"memo\":\"\",\"start\":\"2026-01-07\",\"end\":\"2026-01-07\",\"repeat\":\"weekly\",\"monthDay\":7,\"until\":\"2026-01-13\",\"skip\":[]},{\"id\":6,\"title\":\"Run\",\"memo\":\"\",\"start\":\"2026-01-14\",\"end\":\"2026-01-14\",\"repeat\":\"daily\",\"monthDay\":14,\"until\":\"2026-01-14\",\"skip\":[]},{\"id\":7,\"title\":\"Review\",\"memo\":\"Room 2\",\"start\":\"2026-01-05 10:30\",\"end\":\"2026-01-05 11:45\",\"repeat\":\"none\",\"monthDay\":5,\"until\":\"\",\"skip\":[]}]"}
+  ]
+}

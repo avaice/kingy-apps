@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Calendar</title>
+<link rel="stylesheet" href="style.css">
+<div id="app">
+  <div id="toolbar">
+    <k-button id="today" data-t="today"></k-button>
+    <div class="tool" id="prev" tabindex="0"><img src="icons/prev.svg" width="16" height="16" alt=""></div>
+    <div class="tool" id="next" tabindex="0"><img src="icons/next.svg" width="16" height="16" alt=""></div>
+    <div class="tool" id="goto" tabindex="0"><span id="caption"></span><img src="icons/down.svg" width="16" height="16" alt=""></div>
+    <div id="space"></div>
+    <div class="tool view" id="month-view" tabindex="0" data-t="monthView"></div>
+    <div class="tool view" id="week-view" tabindex="0" data-t="weekView"></div>
+    <k-button id="add" data-t="add"></k-button>
+  </div>
+  <div id="view" tabindex="0">
+    <div id="month"><div id="names"></div><div id="weeks"></div></div>
+    <div id="week">
+      <div id="heads"></div>
+      <div id="bands"><div id="bands-label" data-t="allDay"></div><div id="bands-body"></div></div>
+      <div id="scroll"><div id="hours"></div></div>
+    </div>
+  </div>
+</div>
+<div id="veil" hidden><div id="editor"><div id="editor-in">
+  <div id="editor-title"><span id="editor-caption"></span><span id="editor-x">×</span></div>
+  <div class="row"><label data-t="name"></label><k-field id="name"></k-field></div>
+  <div class="row"><label></label><k-checkbox id="all-day" data-t="allDay"></k-checkbox></div>
+  <div class="row"><label data-t="start"></label><k-field class="day" id="start-day"></k-field><span class="weekday" id="start-weekday"></span><k-field class="time" id="start-time"></k-field></div>
+  <div class="row"><label data-t="end"></label><k-field class="day" id="end-day"></k-field><span class="weekday" id="end-weekday"></span><k-field class="time" id="end-time"></k-field></div>
+  <div class="row"><label data-t="repeat"></label><k-select id="repeat"><option value="none" data-t="none"></option><option value="daily" data-t="daily"></option><option value="weekly" data-t="weekly"></option><option value="monthly" data-t="monthly"></option><option value="yearly" data-t="yearly"></option></k-select></div>
+  <div class="row" id="until-row"><label data-t="until"></label><k-field class="day" id="until"></k-field><span class="weekday" id="until-weekday"></span></div>
+  <div class="row top"><label data-t="memo"></label><k-textarea id="memo"></k-textarea></div>
+  <div class="row buttons"><k-button id="delete" data-t="delete"></k-button><div class="fill"></div><k-button id="save" data-t="save"></k-button><k-button id="cancel" data-t="cancel"></k-button></div>
+</div></div></div>
+<script type="module" src="main.ts"></script>

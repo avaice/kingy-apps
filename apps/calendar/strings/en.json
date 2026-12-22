@@ -1,0 +1,19 @@
+{
+  "title": "Calendar", "days": "Sun Mon Tue Wed Thu Fri Sat",
+  "month": "{y}/{m}", "week": "{y}/{m}/{d} - {m2}/{d2}", "weekYears": "{y}/{m}/{d} - {y2}/{m2}/{d2}",
+  "today": "Today", "prev": "Previous", "next": "Next", "goto": "Go to date", "date": "Date (e.g. 2026/1/31):",
+  "monthView": "Month", "weekView": "Week", "add": "Add...", "allDay": "All day", "more": "{n} more",
+  "addTitle": "Add event", "editTitle": "Edit event", "untitled": "(No title)",
+  "name": "Title:", "start": "Start:", "end": "End:", "repeat": "Repeat:", "until": "Repeat until:", "memo": "Notes:",
+  "none": "Never", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly", "yearly": "Yearly",
+  "save": "Save", "delete": "Delete", "cancel": "Cancel", "ok": "OK", "close": "Close",
+  "one": "This day only", "following": "This and following", "all": "All",
+  "askSave": "\"{name}\" repeats. Which events do you want to change?",
+  "askDeleteRepeat": "\"{name}\" repeats. Which events do you want to delete?",
+  "askDelete": "Delete \"{name}\"?", "askClose": "The event you are editing is not saved. Close anyway?",
+  "badDate": "Enter a date like 2026/1/31", "badTime": "Enter a time from 0:00 to 23:59",
+  "badOrder": "The end is before the start", "badUntil": "The repeat ends before the event starts",
+  "tooLong": "The event is longer than its repeat interval",
+  "conflict": "This event was changed in another window",
+  "saveFailed": "Could not save", "loadFailed": "Could not load events: {file}"
+}

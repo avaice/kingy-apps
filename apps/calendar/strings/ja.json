@@ -1,0 +1,19 @@
+{
+  "title": "カレンダー", "days": "日 月 火 水 木 金 土",
+  "month": "{y}年{m}月", "week": "{y}年{m}月{d}日 ～ {m2}月{d2}日", "weekYears": "{y}年{m}月{d}日 ～ {y2}年{m2}月{d2}日",
+  "today": "今日", "prev": "前へ", "next": "次へ", "goto": "日付へ移動", "date": "日付（例: 2026/1/31）:",
+  "monthView": "月", "weekView": "週", "add": "追加...", "allDay": "終日", "more": "他 {n} 件",
+  "addTitle": "予定の追加", "editTitle": "予定の編集", "untitled": "（件名なし）",
+  "name": "件名:", "start": "開始:", "end": "終了:", "repeat": "繰り返し:", "until": "繰り返しの終了日:", "memo": "メモ:",
+  "none": "しない", "daily": "毎日", "weekly": "毎週", "monthly": "毎月", "yearly": "毎年",
+  "save": "保存", "delete": "削除", "cancel": "キャンセル", "ok": "OK", "close": "閉じる",
+  "one": "この日だけ", "following": "この日以降", "all": "すべて",
+  "askSave": "「{name}」は繰り返しの予定です。どれを変更しますか？",
+  "askDeleteRepeat": "「{name}」は繰り返しの予定です。どれを削除しますか？",
+  "askDelete": "「{name}」を削除しますか？", "askClose": "編集中の予定は保存されていません。閉じますか？",
+  "badDate": "日付は 2026/1/31 のように入力してください", "badTime": "時刻は 0:00 から 23:59 で入力してください",
+  "badOrder": "終了が開始より前です", "badUntil": "繰り返しの終了日が開始より前です",
+  "tooLong": "予定が繰り返しの間隔より長くなっています",
+  "conflict": "ほかのウィンドウで変更された予定です",
+  "saveFailed": "保存できませんでした", "loadFailed": "予定を読み込めませんでした: {file}"
+}
