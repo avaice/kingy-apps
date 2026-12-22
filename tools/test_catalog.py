@@ -12,6 +12,7 @@ import threading
 import unittest
 from pathlib import Path
 
+KEY = subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519"], check=True, capture_output=True, text=True).stdout
 SOURCE = Path(__file__).resolve().parent / "catalog.py"
 PACK = """#!/usr/bin/env python3
 import pathlib, sys
@@ -45,13 +46,18 @@ class CatalogTest(unittest.TestCase):
             (self.root / "build/tools" / name).chmod(0o755)
         self.write(".gitignore", "/build\n")
         self.published = (404, b"")
+        self.signature = b""
+        self.key = KEY
         test = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                self.send_response(test.published[0])
+                status, data = test.published
+                if self.path.split("?")[0].endswith(".sig"):
+                    status, data = (200, test.signature) if test.signature else (404, b"")
+                self.send_response(status)
                 self.end_headers()
-                self.wfile.write(test.published[1])
+                self.wfile.write(data)
 
             def log_message(self, *_):
                 pass
@@ -86,13 +92,14 @@ class CatalogTest(unittest.TestCase):
     def run_tool(self, *args):
         env = {key: value for key, value in os.environ.items() if key != "GITHUB_OUTPUT" and "proxy" not in key.lower()}
         env["GITHUB_REPOSITORY"] = "o/r"
+        env["CATALOG_KEY"] = self.key
         return subprocess.run([sys.executable, "tools/catalog.py", *args], cwd=self.root, env=env, capture_output=True, text=True)
 
     def publish(self, *options, deploy=True):
         """公開して、(カタログの {ID: 行}, 新しく作ったタグ) を返す"""
         self.git("add", "-A")
         self.git("commit", "-qm", "test", "--allow-empty")
-        for args in (["plan", "--url", self.url, *options], ["build"]):
+        for args in (["plan", "--url", self.url, *options], ["build"], ["sign"]):
             result = self.run_tool(*args)
             self.assertEqual(result.returncode, 0, result.stderr)
         tags = sorted(path.name for path in (self.root / "build/packages").iterdir())
@@ -102,6 +109,7 @@ class CatalogTest(unittest.TestCase):
         data = (self.root / "build/site/catalog.json").read_bytes()
         if deploy:
             self.published = (200, data)
+            self.signature = (self.root / "build/site/catalog.json.sig").read_bytes()
         return {entry["id"]: entry for entry in json.loads(data)["apps"]}, tags
 
     def assert_stops(self, message):
@@ -174,6 +182,20 @@ class CatalogTest(unittest.TestCase):
         self.published = good
         self.url = "http://127.0.0.1:1/catalog.json"
         self.assert_stops("catalog.json")
+
+    def test_signature(self):
+        self.published = (200, b'{"format": 1, "apps": []}')  # 署名を始める前の、空のカタログ
+        self.app("a")
+        self.publish()
+        self.published = (200, self.published[1].replace(b'"build": 1', b'"build": 9'))
+        self.assert_stops("署名が合いません")
+        self.signature = b""
+        self.assert_stops("署名が合いません")
+        self.write("apps/a/index.html", "new")
+        catalog, tags = self.publish("--initial")
+        self.assertEqual((catalog["a"]["build"], tags), (2, ["a-2"]))
+        self.key = ""
+        self.assert_stops("CATALOG_KEY がありません")
 
     def test_check(self):
         self.app("good")

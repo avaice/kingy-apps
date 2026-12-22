@@ -6,7 +6,7 @@ main に入ったアプリをパッケージにして公開し、アプリスト
 |---|---|
 | アプリのソース | `apps/<id>/` |
 | `.kpkg` | GitHub Releases。タグは `<id>-<ビルド番号>` |
-| `catalog.json`、アイコン、スクリーンショット | GitHub Pages。https://avaice.github.io/kingy-apps/catalog.json |
+| `catalog.json`、`catalog.json.sig`、アイコン、スクリーンショット | GitHub Pages。https://avaice.github.io/kingy-apps/catalog.json |
 | Kingy のツールと仕様 | `kingy/`（submodule） |
 
 生成物はリポジトリに入れない。
@@ -85,6 +85,12 @@ apps/<id>/
 | `package.format` | アプリの形式の番号（`kingy/crates/package` の `VERSION`）。Kingy は、同じ番号のアプリだけを読み込む |
 | `tree` | `apps/<id>` の Git ツリーハッシュ |
 
+## 署名
+
+`catalog.json.sig` は、`catalog.json` のバイト列そのものに対する Ed25519 の署名（64 バイト）。アプリストアは、中の公開鍵で確かめてから `catalog.json` を読む。`.kpkg` は、カタログの `sha256` で確かめる。
+
+秘密鍵（PEM）は、環境 `github-pages` の Secret `CATALOG_KEY` に置く。鍵を替えるときは、Kingy の `webapps/store/catalog.ts` の公開鍵も替え、`publish` を手動で実行して `initial` を選ぶ。
+
 ## 公開の流れ
 
 main に push すると `publish.yml` が動く。
@@ -93,7 +99,7 @@ main に push すると `publish.yml` が動く。
 2. `tree` が違うアプリ、カタログにないアプリ、`package.format` が古いアプリを選ぶ
 3. 選んだアプリだけ、テストして `.kpkg` を作る
 4. `.kpkg` が前と違えば、ビルド番号を 1 つ上げてリリースを作る。説明文やテストだけの変更なら、前の `.kpkg` とビルド番号のまま
-5. `catalog.json` と画像を Pages に公開する。変わらないアプリの `build` と `package` は前の値を写す
+5. `catalog.json` に署名し、画像と一緒に Pages に公開する。変わらないアプリの `build` と `package` は前の値を写す
 
 直前のコミットではなく公開中のものと比べるので、途中で失敗しても、続けて push しても、次の実行で追いつく。フォルダを消したアプリはカタログから消えるが、リリースは残る。
 
@@ -106,15 +112,14 @@ main に push すると `publish.yml` が動く。
 | 404 で、リリースが 1 つもない | 初回として、すべて作る |
 | 404 で、リリースがある | 止める |
 | 通信の失敗、壊れた JSON、知らない `format` | 止める |
+| アプリが載っているのに、署名がないか合わない | 止める |
 
-カタログが本当に消えたときは、`publish` を手動で実行し、`initial` を選ぶ。
+カタログが本当に消えたときや、署名が合わなくなったときは、`publish` を手動で実行し、`initial` を選ぶ。
 
 ## PR での検査
 
 `check.yml` が、すべてのアプリの形を調べ、main から変わったアプリの `test.json` を流す。`kingy/` を新しくした PR では、すべてのアプリで流す。
 
-## アプリストアを作るときに決めること
+## まだ決めていないこと
 
-- カタログの署名。SHA-256 だけでは、カタログごと差し替えられると気づけない
-- 入れたビルド番号の記録。`.kpkg` にはビルド番号が入らないので、ストアが覚える
 - 古いリリースの掃除
