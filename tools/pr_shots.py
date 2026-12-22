@@ -25,12 +25,13 @@ def main():
     if not apps:
         return
 
-    # tools/build.sh で作った apprun があれば、それを使う
+    # CI のキャッシュには build/tools/ の apprun しかない。ほかでは、古いものを使わないようにビルドする
     apprun = KINGY / "crates/apprun/target/fast/apprun"
-    if not apprun.exists() and (TOOLS / "apprun").exists():
+    cached = not apprun.exists() and (TOOLS / "apprun").exists()
+    if cached:
         apprun.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(TOOLS / "apprun", apprun)
-    prepare(ROOT / KINGY, build=False)
+    prepare(ROOT / KINGY, build=not cached)
 
     with tempfile.TemporaryDirectory() as temp:
         old, work = Path(temp) / "old", Path(temp) / "shots"
