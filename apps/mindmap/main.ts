@@ -442,7 +442,7 @@ for (const [id, items] of Object.entries(MENUS)) {
 }
 
 // ---- ツールバー ----
-// always でないものは、空のトピックを足すのをやめたときは、もとのトピックに働かないように実行しない
+// 空のトピックを足すのをやめたときは、もとのトピックに働かないように、always のものだけを実行する
 function press(e: HTMLElement, title: string, run: () => void, always = false): HTMLElement {
   e.title = title;
   e.addEventListener("mousedown", (m: MouseEvent) => m.preventDefault()); // フォーカスを入力欄に残す
@@ -468,7 +468,7 @@ const zoomLabel = press(make("div", ""), "100%", () => zoomTo(1), true);
 zoomLabel.id = "zoom";
 $("toolbar").append(
   tool("undo", undo), tool("redo", redo), make("i", "sep"),
-  tool("child", addChild), tool("sibling", addSibling), tool("delete", removeSelected), make("i", "sep"),
+  tool("child", addChild, true), tool("sibling", addSibling, true), tool("delete", removeSelected), make("i", "sep"),
   ...COLORS.map((color, i) => {
     const e = make("div", "swatch");
     e.dataset.color = color;

@@ -6,7 +6,7 @@ const BAND = 256; // 一度に描く行数
 const MARGIN = 16;
 // Kingy が開ける PNG の大きさ
 const MAX_SIDE = 16384;
-const MAX_PIXELS = 16_000_000;
+const MAX_PIXELS = 11_000_000; // RGBA の PNG は、読み込むのに 1 画素 12 バイト要る。上限は 128 MB
 
 async function compress(format: CompressionFormat, parts: Iterable<Uint8Array>): Promise<Uint8Array> {
   const { readable, writable } = new CompressionStream(format);
