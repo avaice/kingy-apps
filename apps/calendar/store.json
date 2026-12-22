@@ -1,0 +1,8 @@
+{
+  "version": "1.0",
+  "category": "tool",
+  "description": {
+    "en": "A calendar with month and week views. Events can span days and repeat.",
+    "ja": "月表示と週表示のカレンダーです。複数日の予定と繰り返しの予定も登録できます。"
+  }
+}

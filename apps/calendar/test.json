@@ -1,0 +1,27 @@
+{
+  "size": [800, 560],
+  "steps": [
+    "wait 200",
+    "key Down", "key Enter", "text Trip", "click #end-day", "key Ctrl+a", "text 2026/1/13", "click #save", "wait 200",
+    "click #add", "text Standup", "click #all-day", "click #start-time", "key Ctrl+a", "text 1000", "click #start-day", "key Ctrl+a", "text 2026/1/5", "click #repeat", "key Down 2", "key Enter", "wait 200",
+    "shot editor",
+    "click #save", "wait 200",
+    "click .cell[data-day=\"20472\"]", "click .cell[data-day=\"20472\"]", "wait 200",
+    "click #editor-x", "click 170 379", "wait 200",
+    "click #start-time", "key Ctrl+a", "text 1330", "key Enter", "wait 200",
+    "shot ask",
+    "key Enter", "wait 200",
+    "click 170 480", "wait 200",
+    "click #delete", "wait 200",
+    "key Enter", "wait 200",
+    "shot month",
+    "click .cell[data-day=\"20458\"]", "click #week-view", "wait 200",
+    "key Down", "key Enter", "text Review", "click #start-time", "key Ctrl+a", "text 1030", "click #end-time", "key Ctrl+a", "text 1145", "click #memo", "text Room 2", "key Ctrl+s", "wait 200",
+    "shot week"
+  ],
+  "expect": [
+    {"text": "#caption", "is": "2026/1/4 - 1/10"},
+    {"text": "#heads .sel .num", "is": "5"},
+    {"file": "appdata/calendar/events.json", "is": "[{\"id\":1,\"title\":\"Trip\",\"memo\":\"\",\"start\":\"2026-01-08\",\"end\":\"2026-01-13\",\"repeat\":\"none\",\"until\":\"\",\"skip\":[]},{\"id\":2,\"title\":\"Standup\",\"memo\":\"\",\"start\":\"2026-01-05 10:00\",\"end\":\"2026-01-05 11:00\",\"repeat\":\"weekly\",\"until\":\"\",\"skip\":[\"2026-01-19\",\"2026-01-26\"]},{\"id\":3,\"title\":\"Standup\",\"memo\":\"\",\"start\":\"2026-01-19 13:30\",\"end\":\"2026-01-19 14:30\",\"repeat\":\"none\",\"until\":\"\",\"skip\":[]},{\"id\":4,\"title\":\"Review\",\"memo\":\"Room 2\",\"start\":\"2026-01-05 10:30\",\"end\":\"2026-01-05 11:45\",\"repeat\":\"none\",\"until\":\"\",\"skip\":[]}]"}
+  ]
+}
