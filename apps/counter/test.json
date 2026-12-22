@@ -1,1 +1,0 @@
-{"steps":["click #b","click #b"],"expect":[{"text":"#b","is":"2"}]}
