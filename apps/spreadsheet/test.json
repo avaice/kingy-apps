@@ -1,0 +1,73 @@
+{
+  "size": [
+    960,
+    600
+  ],
+  "argument": "test/sales.xlsx",
+  "steps": [
+    "wait 300",
+    "shot open",
+    "click 410 173",
+    "text 10",
+    "key Enter",
+    "click 302 153",
+    "wait 100",
+    "shot filter",
+    "click #choose-list k-checkbox:nth-child(1)",
+    "click #choose-list k-checkbox:nth-child(2)",
+    "click #choose-ok",
+    "wait 100",
+    "shot filtered",
+    "key Ctrl+s",
+    "wait 500",
+    "key Ctrl+o",
+    "wait 100",
+    "shot choose",
+    "text sales.xlsx",
+    "key Enter",
+    "wait 500",
+    "click #tabs .tab:nth-child(2)",
+    "click 90 196",
+    "text Total",
+    "key Tab",
+    "text =sum(",
+    "down 140 126",
+    "move 140 150",
+    "up 140 186",
+    "wait 100",
+    "shot formula",
+    "key Enter",
+    "click 90 246",
+    "text 2026/12/22",
+    "key Tab",
+    "text 25%",
+    "key Tab",
+    "text =A8+7",
+    "key Enter",
+    "key Ctrl+z",
+    "key Ctrl+y",
+    "click #menu-format",
+    "wait 300",
+    "shot menu",
+    "key Esc",
+    "key Ctrl+Shift+s",
+    "wait 100",
+    "key Ctrl+a",
+    "text out.csv",
+    "key Enter",
+    "wait 100",
+    "key Enter",
+    "wait 500",
+    "shot saved"
+  ],
+  "expect": [
+    {
+      "text": "#s-name",
+      "is": "out.csv"
+    },
+    {
+      "file": "tests/spreadsheet/test/out.csv",
+      "is": "﻿担当,金額,\r\n佐藤,\"16,640\",\r\n鈴木,\"9,700\",\r\n田中,\"9,960\",\r\n高橋,\"25,080\",\r\nTotal,\"61,380\",\r\n,,\r\n2026/12/22,25%,2026/12/29\r\n"
+    }
+  ]
+}

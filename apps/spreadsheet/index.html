@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Spreadsheet</title>
+<link rel="stylesheet" href="style.css">
+<div id="app">
+  <div id="menubar"></div>
+  <div id="toolbar"></div>
+  <div id="formula"><k-field id="place"></k-field><i class="sep"></i><textarea id="bar" spellcheck="false"></textarea></div>
+  <div id="find">
+    <span id="find-label"></span><k-field id="find-text"></k-field><k-button id="find-prev"></k-button><k-button id="find-next"></k-button>
+    <span id="to-label"></span><k-field id="to-text"></k-field><k-button id="to-one"></k-button><k-button id="to-all"></k-button>
+    <k-checkbox id="find-case"></k-checkbox><k-checkbox id="find-exact"></k-checkbox><span id="find-x">×</span>
+  </div>
+  <div id="body">
+    <div id="grid"><textarea id="editor" spellcheck="false"></textarea></div>
+    <div id="v-bar" class="bar"></div>
+    <div id="foot">
+      <div id="tabs"></div><div class="tool" id="add"></div><div id="h-bar" class="bar"></div>
+    </div>
+  </div>
+  <div id="status"><span id="s-name"></span><span id="s-sum"></span></div>
+</div>
+<div id="names"></div>
+<div id="popup"></div>
+<div class="veil" id="file-veil"><div class="dialog" id="file-dlg"><div class="dlg-in">
+  <div class="dlg-title"><span id="file-cap"></span><span class="dlg-x" id="file-x">×</span></div>
+  <div id="file-where"><span id="file-path"></span><div class="tool" id="file-up"><img src="icons/up-16.png" width="16" height="16" alt=""></div></div>
+  <k-list id="file-list"></k-list>
+  <div class="file-row"><span id="file-label"></span><k-field id="file-field"></k-field></div>
+  <div class="file-row" id="file-type"><span id="file-type-label"></span><k-select id="file-kind"></k-select></div>
+  <div class="dlg-buttons"><k-button id="file-ok"></k-button><k-button id="file-cancel"></k-button></div>
+</div></div></div>
+<script type="module" src="main.ts"></script>
