@@ -1,0 +1,23 @@
+name: tools
+description: Kingy のツールを build/tools/ に用意する
+
+runs:
+  using: composite
+  steps:
+    - id: kingy
+      shell: bash
+      run: echo "sha=$(git rev-parse HEAD:kingy)" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@v5
+      id: cache
+      with:
+        path: |
+          build/tools
+          kingy/build
+        key: tools-${{ runner.os }}-${{ steps.kingy.outputs.sha }}-${{ hashFiles('tools/build.sh') }}
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        rustup toolchain install stable --profile minimal
+        tools/build.sh
