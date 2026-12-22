@@ -104,6 +104,19 @@ export function span(e: CalendarEvent): number {
 }
 
 // ---- 繰り返し ----
+const monthsBetween = (from: number, to: number): number => {
+  const [a, b] = [toYmd(from), toYmd(to)];
+  return (b.y - a.y) * 12 + b.m - a.m;
+};
+
+// その日がない月は、月の最後の日にする
+function addMonths(day: number, count: number): number {
+  const { y, m, d } = toYmd(day);
+  const n = y * 12 + m - 1 + count;
+  const [year, month] = [Math.floor(n / 12), n % 12 + 1];
+  return toDay(year, month, Math.min(d, monthLength(year, month)));
+}
+
 // from から to までの日にかかる予定を、開始の早い順に返す
 export function occurrences(events: CalendarEvent[], from: number, to: number): Occurrence[] {
   const found: Occurrence[] = [];
@@ -120,15 +133,46 @@ export function occurrences(events: CalendarEvent[], from: number, to: number): 
       const step = event.repeat === "daily" ? 1 : 7;
       for (let start = event.start + Math.ceil((first - event.start) / step) * step; start <= last; start += step) add(start);
     } else {
-      // その日がない月は、月の最後の日にする
-      const origin = toYmd(event.start);
-      const [a, b] = [toYmd(first), toYmd(last)];
-      for (let n = a.y * 12 + a.m - 1; n <= b.y * 12 + b.m - 1; n++) {
-        const [y, m] = [Math.floor(n / 12), n % 12 + 1];
-        if (event.repeat === "monthly" || m === origin.m) add(toDay(y, m, Math.min(origin.d, monthLength(y, m))));
-      }
+      const step = event.repeat === "monthly" ? 1 : 12;
+      const from = Math.ceil(monthsBetween(event.start, first) / step) * step;
+      for (let n = from; n <= monthsBetween(event.start, last); n += step) add(addMonths(event.start, n));
     }
   }
   return found.sort((a: Occurrence, b: Occurrence): number =>
     a.start - b.start || span(b.event) - span(a.event) || Number(timed(a.event)) - Number(timed(b.event)) || a.event.startTime - b.event.startTime || a.event.id - b.event.id);
+}
+
+export const same = (a: CalendarEvent, b: CalendarEvent): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+export const freshId = (list: CalendarEvent[]): number => list.reduce((max: number, e: CalendarEvent): number => Math.max(max, e.id), 0) + 1;
+
+// 繰り返しから、target の回だけを外す
+export function without(list: CalendarEvent[], { event, start }: Occurrence): CalendarEvent[] {
+  return list.map(e => e.id === event.id ? { ...e, skip: [...e.skip, start].sort((a: number, b: number): number => a - b) } : e);
+}
+
+// 繰り返しの target の回を made に変えたとき、すべての回を合わせて変える
+export function changeAll(list: CalendarEvent[], { event, start }: Occurrence, made: CalendarEvent): CalendarEvent[] {
+  const by = made.start - start;
+  const replace = (e: CalendarEvent): CalendarEvent[] => list.map(old => old.id === event.id ? { ...e, id: event.id } : old);
+  if (event.repeat === "none") return replace(made);
+
+  let move = (day: number): number => day + by;
+  let kept = made.repeat === event.repeat;
+  if (kept && by !== 0 && (event.repeat === "monthly" || event.repeat === "yearly")) {
+    // 何回目かを変えずに、made の日にそろえる
+    const first = addMonths(made.start, -monthsBetween(event.start, start));
+    kept = toYmd(first).d === toYmd(made.start).d; // 最初の月にその日がなければ、そろえられない
+    move = (day: number): number => addMonths(first, monthsBetween(event.start, day));
+  }
+  if (kept) {
+    const first = move(event.start);
+    // 終了日を変えていなければ、回数が減らないように一緒に動かす
+    const until = made.until !== null && made.until === event.until ? made.until + by : made.until;
+    return replace({ ...made, start: first, end: first + made.end - made.start, until, skip: event.skip.map(move) });
+  }
+  // 日の並びが変わるので、前の回はそのまま残し、この回から新しい繰り返しにする
+  const next = made.until !== null && made.until < made.start ? { ...made, until: made.start } : made;
+  if (start <= event.start) return replace(next);
+  return [...list.map(old => old.id === event.id ? { ...old, until: start - 1 } : old), { ...next, id: freshId(list) }];
 }

@@ -14,5 +14,6 @@
   "badDate": "Enter a date like 2026/1/31", "badTime": "Enter a time from 0:00 to 23:59",
   "badOrder": "The end is before the start", "badUntil": "The repeat ends before the event starts",
   "tooLong": "The event is longer than its repeat interval",
+  "conflict": "This event was changed in another window",
   "saveFailed": "Could not save", "loadFailed": "Could not load events: {file}"
 }

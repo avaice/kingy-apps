@@ -1,5 +1,5 @@
 import { formatDay, formatTime, monthLength, parseDay, parseTime, toDay, toYmd, today, weekday } from "./dates.ts";
-import { type CalendarEvent, FILE, length, load, type Occurrence, occurrences, type Repeat, save, span, timed, tooLong } from "./events.ts";
+import { type CalendarEvent, changeAll, FILE, freshId, length, load, type Occurrence, occurrences, type Repeat, same, save, span, timed, tooLong, without } from "./events.ts";
 import { holiday } from "./holidays.ts";
 
 type Vars = Record<string, string | number>;
@@ -76,10 +76,15 @@ function reload(): boolean {
   return list !== null;
 }
 
-// ほかのウィンドウの変更を消さないように、読み直してから変える
-async function change(edit: (list: CalendarEvent[]) => CalendarEvent[]): Promise<boolean> {
+// ほかのウィンドウの変更を消さないように、読み直してから変える。target は変える予定
+async function change(target: CalendarEvent | null, edit: (list: CalendarEvent[]) => CalendarEvent[]): Promise<boolean> {
   if (!reload()) {
     await warn("loadFailed", { file: FILE });
+    return false;
+  }
+  if (target !== null && !events.some(e => same(e, target))) {
+    render();
+    await warn("conflict");
     return false;
   }
   const list = edit(events);
@@ -92,11 +97,6 @@ async function change(edit: (list: CalendarEvent[]) => CalendarEvent[]): Promise
   render();
   return true;
 }
-
-const freshId = (list: CalendarEvent[]): number => list.reduce((max: number, e: CalendarEvent): number => Math.max(max, e.id), 0) + 1;
-
-const without = (list: CalendarEvent[], { event, start }: Occurrence): CalendarEvent[] =>
-  list.map(e => e.id === event.id ? { ...e, skip: [...e.skip, start].sort((a: number, b: number): number => a - b) } : e);
 
 async function askRepeat(key: string, event: CalendarEvent): Promise<string> {
   const { button } = await ask({
@@ -118,7 +118,7 @@ async function remove(target: Occurrence): Promise<boolean> {
     answer = await askRepeat("askDeleteRepeat", event);
   }
   if (answer === "") return false;
-  return change(list => answer === "one" ? without(list, target) : list.filter(e => e.id !== event.id));
+  return change(event, list => answer === "one" ? without(list, target) : list.filter(e => e.id !== event.id));
 }
 
 // ---- 表示 ----
@@ -150,6 +150,8 @@ function hint(o: Occurrence): string {
 // day は、この箱を置く日
 function eventBox(o: Occurrence, day: number, text: string): HTMLElement {
   const box = make("div", "event", text);
+  box.dataset.from = String(o.start);
+  box.dataset.to = String(o.start + (timed(o.event) ? o.event.end - o.event.start : span(o.event)));
   box.tabIndex = 0;
   box.title = hint(o);
   box.addEventListener("mousedown", (e: MouseEvent) => {
@@ -246,6 +248,7 @@ function renderMonth(): void {
       if (n === 0) return;
       const more = make("div", "more", t("more", { n }));
       more.tabIndex = 0;
+      more.dataset.from = more.dataset.to = String(first + i);
       const open = (): void => {
         selected = first + i;
         setView("week");
@@ -467,6 +470,7 @@ async function goTo(): Promise<void> {
 // ---- 編集 ----
 let editing: Occurrence | null = null; // 編集している予定。追加なら null
 let original = "";                     // 開いたときの入力
+let choosing = false;                  // 繰り返しの選択肢が開いている
 let gap = 60;                          // 開始から終了まで（分）。開始を変えると、終了もこれだけ離して動かす
 const INPUTS = ["name", "start-day", "start-time", "end-day", "end-time", "until", "memo", "repeat"];
 
@@ -477,6 +481,11 @@ function read(which: "start" | "end"): number | null {
   const day = parseDay(field(`${which}-day`).value);
   const time = ($("all-day") as Check).checked ? 0 : parseTime(field(`${which}-time`).value);
   return day === null || time === null ? null : day * 1440 + time;
+}
+
+function setEnd(at: number): void {
+  field("end-day").value = formatDay(Math.floor(at / 1440));
+  if (!($("all-day") as Check).checked) field("end-time").value = formatTime(at % 1440);
 }
 
 function measure(): void {
@@ -516,6 +525,7 @@ function openEditor(target: Occurrence | null, allDay = view === "month"): void 
   measure();
   renderEditor();
   original = typed();
+  choosing = false;
   $("veil").hidden = false;
   $("name").focus();
 }
@@ -534,31 +544,30 @@ async function saveEditor(): Promise<void> {
   }
   const [start, end] = [read("start") as number, read("end") as number];
   if (end < start) return warn("badOrder");
-  const repeat = field("repeat").value as Repeat;
   const last = field("until").value.trim();
-  const until = repeat === "none" || last === "" ? null : parseDay(last);
-  if (repeat !== "none" && last !== "" && until === null) return warn("badDate");
-  const made: CalendarEvent = {
-    id: 0, title: field("name").value.trim(), memo: field("memo").value, allDay,
-    start: Math.floor(start / 1440), startTime: start % 1440, end: Math.floor(end / 1440), endTime: end % 1440,
-    repeat, until, skip: [],
-  };
-  if (until !== null && until < made.start) return warn("badUntil");
-  if (tooLong(made)) return warn("tooLong");
+  const repeat = field("repeat").value as Repeat;
+  if (repeat !== "none" && last !== "" && parseDay(last) === null) return warn("badDate");
 
   const target = editing;
   if (target !== null && typed() === original) return closeEditor();
   const answer = target === null || target.event.repeat === "none" ? "all" : await askRepeat("askSave", target.event);
   if (answer === "") return;
-  const ok = await change(list => {
-    const old = target && list.find(e => e.id === target.event.id);
-    if (!old || !target) return [...list, { ...made, id: freshId(list) }];
-    if (answer === "one") return [...without(list, target), { ...made, id: freshId(list), repeat: "none", until: null }];
-    if (old.repeat === "none" || repeat === "none") return list.map(e => e === old ? { ...made, id: old.id } : e);
-    // 途中の回を動かしたら、全体を同じ日数だけ動かす
-    const by = made.start - target.start;
-    const first = old.start + by;
-    return list.map(e => e === old ? { ...made, id: old.id, start: first, end: first + made.end - made.start, skip: old.skip.map(day => day + by) } : e);
+  const made: CalendarEvent = {
+    id: 0, title: field("name").value.trim(), memo: field("memo").value, allDay,
+    start: Math.floor(start / 1440), startTime: start % 1440, end: Math.floor(end / 1440), endTime: end % 1440,
+    repeat: "none", until: null, skip: [],
+  };
+  if (answer === "all" && repeat !== "none") {
+    made.repeat = repeat;
+    made.until = last === "" ? null : parseDay(last);
+    const moved = target !== null && made.until === target.event.until;
+    if (made.until !== null && made.until < made.start && !moved) return warn("badUntil");
+    if (tooLong(made)) return warn("tooLong");
+  }
+  const ok = await change(target && target.event, list => {
+    if (target === null) return [...list, { ...made, id: freshId(list) }];
+    if (answer === "one") return [...without(list, target), { ...made, id: freshId(list) }];
+    return changeAll(list, target, made);
   });
   if (!ok) return;
   closeEditor();
@@ -576,10 +585,7 @@ async function deleteEditing(): Promise<void> {
 for (const id of ["start-day", "start-time"]) {
   field(id).addEventListener("input", () => {
     const start = read("start");
-    if (start !== null) {
-      field("end-day").value = formatDay(Math.floor((start + gap) / 1440));
-      field("end-time").value = ($("all-day") as Check).checked ? field("end-time").value : formatTime((start + gap) % 1440);
-    }
+    if (start !== null) setEnd(start + gap);
     renderEditor();
   });
 }
@@ -590,9 +596,23 @@ for (const id of ["end-day", "end-time"]) {
   });
 }
 field("until").addEventListener("input", renderEditor);
-$("repeat").addEventListener("change", renderEditor);
+$("repeat").addEventListener("change", () => {
+  choosing = false;
+  renderEditor();
+});
+$("repeat").addEventListener("mousedown", () => { choosing = !choosing; });
+$("repeat").addEventListener("blur", () => { choosing = false; });
+$("repeat").addEventListener("keydown", (e: KeyboardEvent) => {
+  if (e.key === "Enter" || e.key === " ") choosing = !choosing;
+  else if (e.key === "ArrowUp" || e.key === "ArrowDown") choosing = true;
+});
 $("all-day").addEventListener("change", () => {
-  gap = ($("all-day") as Check).checked ? 0 : 60;
+  const allDay = ($("all-day") as Check).checked;
+  const [first, last] = [parseDay(field("start-day").value), parseDay(field("end-day").value)];
+  if (allDay && first !== null && last !== null && last > first && parseTime(field("end-time").value) === 0) field("end-day").value = formatDay(last - 1);
+  gap = allDay ? 0 : 60;
+  const [start, end] = [read("start"), read("end")];
+  if (start !== null && end !== null && end < start) setEnd(start + gap);
   measure();
   renderEditor();
 });
@@ -611,7 +631,10 @@ const TOOLS: Record<string, () => void> = {
   "week-view": () => setView("week"),
 };
 for (const id of Object.keys(TOOLS)) {
-  $(id).addEventListener("click", TOOLS[id]);
+  $(id).addEventListener("click", () => {
+    TOOLS[id]();
+    if (!asking) $("view").focus();
+  });
   $(id).addEventListener("keydown", (e: KeyboardEvent) => {
     if (e.key !== "Enter" && e.key !== " ") return;
     e.preventDefault();
@@ -622,7 +645,10 @@ for (const id of Object.keys(TOOLS)) {
 $("prev").title = t("prev");
 $("next").title = t("next");
 $("goto").title = t("goto");
-$("today").addEventListener("click", goToday);
+$("today").addEventListener("click", () => {
+  goToday();
+  $("view").focus();
+});
 $("add").addEventListener("click", () => openEditor(null));
 
 const VIEW_KEYS: Record<string, () => void> = {
@@ -649,15 +675,26 @@ $("view").addEventListener("keydown", (e: KeyboardEvent) => {
   VIEW_KEYS[e.key]();
 });
 
+// Tab で、ツールバー、表示、選んでいる日の予定を順に移る
+function moveFocus(by: number): void {
+  const stops = (Array.from(document.querySelectorAll("#toolbar k-button, #toolbar .tool, #view, #view .event, #view .more")) as HTMLElement[])
+    .filter(e => e.offsetWidth > 0 && (e.dataset.from === undefined || Number(e.dataset.from) <= selected && Number(e.dataset.to) >= selected));
+  const at = stops.indexOf(document.activeElement as HTMLElement);
+  const to = stops[((at < 0 ? stops.indexOf($("view")) : at) + by + stops.length) % stops.length];
+  to.focus();
+  if (to.classList.contains("event")) to.scrollIntoView({ block: "nearest" });
+}
+
 document.addEventListener("keydown", (e: KeyboardEvent) => {
   if (asking) return;
   if (!$("veil").hidden) {
     if (e.key === "Escape") {
-      if (e.target === $("repeat")) return; // 開いている選択肢を閉じる
-      closeEditor();
+      if (choosing) choosing = false; // 開いている選択肢だけを閉じる
+      else closeEditor();
     } else if (e.ctrlKey && e.key.toLowerCase() === "s") void saveEditor();
     else return;
-  } else if (e.ctrlKey && e.key.toLowerCase() === "n") openEditor(null);
+  } else if (e.key === "Tab") moveFocus(e.shiftKey ? -1 : 1);
+  else if (e.ctrlKey && e.key.toLowerCase() === "n") openEditor(null);
   else if (e.ctrlKey && e.key.toLowerCase() === "g") void goTo();
   else return;
   e.preventDefault();
