@@ -45,10 +45,10 @@ body { font: 12px/16px sans-serif; color: #222222; background: #f2f2f2; cursor: 
 .cell.other { background: #f6f6f6; }
 .cell.other .num, .cell.other .holiday-name { opacity: 0.45; }
 .cell.sel { box-shadow: inset 0 0 0 1px #1375bf; }
-.more { position: absolute; height: 17px; padding: 0 4px; line-height: 17px; overflow: hidden; white-space: nowrap; color: #666c78; border-radius: 3px; outline: none; }
-.more:hover { background: #d6ecff; }
+.more { position: absolute; height: 17px; padding: 0 4px; line-height: 15px; overflow: hidden; white-space: nowrap; background: #ffffff; border: 1px solid #9c9c9c; border-radius: 3px; outline: none; transition: background-color 150ms, border-color 150ms; }
+.more:hover { background: #d6ecff; border-color: #1375bf; transition-duration: 100ms; }
 .more:active { background: #b8dcf7; }
-.more:focus-visible { box-shadow: inset 0 0 0 1px #1375bf; }
+.more:focus-visible { border-color: #1375bf; box-shadow: inset 0 0 0 1px #1375bf; }
 
 /* 週 */
 #week { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; }

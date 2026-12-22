@@ -28,6 +28,8 @@ export function today(): number {
 
 const two = (n: number): string => String(n).padStart(2, "0");
 
+export const LAST_DAY = toDay(9999, 12, 31); // 4 桁の年で書ける最後の日
+
 export function formatDay(day: number, separator = "/"): string {
   const { y, m, d } = toYmd(day);
   return [y, two(m), two(d)].join(separator);

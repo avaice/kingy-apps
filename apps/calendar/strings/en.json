@@ -7,7 +7,7 @@
   "name": "Title:", "start": "Start:", "end": "End:", "repeat": "Repeat:", "until": "Repeat until:", "memo": "Notes:",
   "none": "Never", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly", "yearly": "Yearly",
   "save": "Save", "delete": "Delete", "cancel": "Cancel", "ok": "OK", "close": "Close",
-  "onlyThis": "This day only", "all": "All",
+  "one": "This day only", "following": "This and following", "all": "All",
   "askSave": "\"{name}\" repeats. Which events do you want to change?",
   "askDeleteRepeat": "\"{name}\" repeats. Which events do you want to delete?",
   "askDelete": "Delete \"{name}\"?", "askClose": "The event you are editing is not saved. Close anyway?",

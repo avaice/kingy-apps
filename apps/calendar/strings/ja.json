@@ -7,7 +7,7 @@
   "name": "件名:", "start": "開始:", "end": "終了:", "repeat": "繰り返し:", "until": "繰り返しの終了日:", "memo": "メモ:",
   "none": "しない", "daily": "毎日", "weekly": "毎週", "monthly": "毎月", "yearly": "毎年",
   "save": "保存", "delete": "削除", "cancel": "キャンセル", "ok": "OK", "close": "閉じる",
-  "onlyThis": "この日だけ", "all": "すべて",
+  "one": "この日だけ", "following": "この日以降", "all": "すべて",
   "askSave": "「{name}」は繰り返しの予定です。どれを変更しますか？",
   "askDeleteRepeat": "「{name}」は繰り返しの予定です。どれを削除しますか？",
   "askDelete": "「{name}」を削除しますか？", "askClose": "編集中の予定は保存されていません。閉じますか？",
