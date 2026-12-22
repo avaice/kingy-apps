@@ -4,6 +4,7 @@ import { book, editor, engine, reset, view } from "./app.ts";
 import { decodeText, encodeText, readCsv, separatorOf, writeCsv, type Encoding } from "./csv.ts";
 import { baseName, chooseFile, extension } from "./files.ts";
 import { fitCols, fitted } from "./ops.ts";
+import { address, quoteSheet } from "./refs.ts";
 import { hold, message, os, t } from "./ui.ts";
 import { LockedFile, readXlsx, writeXlsx, type Loss } from "./xlsx.ts";
 
@@ -12,7 +13,7 @@ const TEXTS = ["csv", "tsv", "txt"];
 export const file = { path: null as string | null, busy: "" };
 let saved = 0;
 let losses = new Set<Loss>();
-let source: { encoding: Encoding; separator: string } | null = null; // 開いた CSV の形
+let source: { encoding: Encoding; separator: string; newline: string } | null = null; // 開いた CSV の形
 let agreed = false; // 失われるものがあっても、この形で保存すると決めた
 let redraw = (): void => {};
 export const watch = (run: () => void): void => {
@@ -62,8 +63,17 @@ export async function blank(): Promise<void> {
   await start(null, [new Sheet("Sheet1")], [BASE], new Map(), 0, false);
 }
 
+// 計算できない数式があれば知らせる
+async function warn(): Promise<void> {
+  const { stale } = engine;
+  if (stale.length === 0) return;
+  const cells = stale.slice(0, 5).map(({ sheet, r, c }) => `${quoteSheet(sheet.name)}!${address(r, c)}`);
+  if (stale.length > 5) cells.push(t("others", { count: stale.length - 5 }));
+  await message(t("stale", { list: cells.join(t("comma")) }));
+}
+
 export async function load(path: string): Promise<boolean> {
-  return during(t("loading"), async () => {
+  const done = await during(t("loading"), async () => {
     let problem = "loadFailed";
     try {
       const bytes = os.readBytes(path);
@@ -77,7 +87,7 @@ export async function load(path: string): Promise<boolean> {
         if (!await readCsv(reading, sheet, text, separator, tick)) throw new Error("too large");
         fitCols(reading, sheet);
         losses = new Set();
-        source = { encoding, separator };
+        source = { encoding, separator, newline: text.includes("\n") && !text.includes("\r\n") ? "\n" : "\r\n" };
         await start(path, [sheet], reading.styles, new Map(), 0, false);
       } else {
         const opened = await readXlsx(bytes, tick);
@@ -91,6 +101,8 @@ export async function load(path: string): Promise<boolean> {
       return false;
     }
   });
+  if (done) await warn();
+  return done;
 }
 
 const lost = (): string => [...losses].map(loss => t(loss)).join(t("comma"));
@@ -108,26 +120,30 @@ function onlyValues(): boolean {
 async function write(path: string, told: boolean): Promise<boolean> {
   const kind = extension(path);
   const text = TEXTS.includes(kind);
-  if (text && !onlyValues() && !(agreed && path === file.path)) {
+  let agree = agreed && path === file.path;
+  if (text && !agree && !onlyValues()) {
     if (await message(t("csvLoss"), [{ label: t("doSave"), value: "yes" }, { label: t("cancel"), value: "" }]) !== "yes") return false;
+    agree = true;
   }
   if (!text && losses.size && !told) {
     if (await message(t("xlsxDrop", { list: lost() }), [{ label: t("doSave"), value: "yes" }, { label: t("cancel"), value: "" }]) !== "yes") return false;
   }
+  const { state } = book;
   return during(t("saving"), async () => {
     try {
       let bytes: Uint8Array | null, form: typeof source = null;
       if (text) {
         const separator = source && path === file.path ? source.separator : kind === "tsv" ? "\t" : ",";
         let encoding = source?.encoding ?? "utf-8-bom";
-        const content = writeCsv(book, view.sheet, separator);
+        const newline = source?.newline ?? "\r\n";
+        const content = writeCsv(book, view.sheet, separator, newline);
         bytes = encodeText(content, encoding);
         if (bytes === null) {
           if (await message(t("notShiftJis"), [{ label: t("doSave"), value: "yes" }, { label: t("cancel"), value: "" }]) !== "yes") return false;
           encoding = "utf-8-bom";
           bytes = encodeText(content, encoding) as Uint8Array;
         }
-        form = { encoding, separator };
+        form = { encoding, separator, newline };
       } else {
         bytes = await writeXlsx(book, engine, book.sheets.indexOf(view.sheet), os.language === "ja" ? "游ゴシック" : "Calibri", tick);
       }
@@ -139,8 +155,8 @@ async function write(path: string, told: boolean): Promise<boolean> {
       return false;
     }
     file.path = path;
-    saved = book.state;
-    agreed = true;
+    saved = state;
+    agreed = agree;
     return true;
   });
 }

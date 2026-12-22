@@ -102,8 +102,11 @@ export function readRef(text: string, at: number): { ref: Ref; end: number } | n
   return ref.r2 < ROWS && ref.c2 < COLS ? { ref, end } : null;
 }
 
+// 「"」で囲んだ文字列と「'」で囲んだシート名の外だけを書き換える
+export const outside = (f: string, change: (part: string) => string): string => f.split(/("[^"]*"|'[^']*')/).map((part, i) => (i % 2 ? part : change(part))).join("");
+
 export function quoteSheet(name: string): string {
-  return /^[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*$/.test(name) && !/^([A-Za-z]{1,3}\d+|[Rr]\d*([Cc]\d*)?|[Cc]\d*)$/.test(name) ? name : `'${name.replace(/'/g, "''")}'`;
+  return !/[\u3000\uff01-\uff5e]/.test(name) && /^[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*$/.test(name) && !/^([A-Za-z]{1,3}\d+|[Rr]\d*([Cc]\d*)?|[Cc]\d*)$/.test(name) ? name : `'${name.replace(/'/g, "''")}'`;
 }
 
 export function refText(ref: Ref): string {

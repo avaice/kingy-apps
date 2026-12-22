@@ -165,8 +165,7 @@ function sumIf(engine: Engine, target: Many, pairs: Argument[]): number[] {
 }
 
 // SUMIF の合計範囲は、左上だけを使って条件の範囲と同じ大きさにする
-function resized(range: Argument, like: Argument): Many {
-  if (!(range instanceof Range) || !isMany(like)) return asMany(range);
+export function resized(range: Range, like: Many): Range {
   return new Range(range.sheet, range.r1, range.c1, Math.min(ROWS - 1, range.r1 + like.height - 1), Math.min(COLS - 1, range.c1 + like.width - 1));
 }
 
@@ -314,8 +313,8 @@ def("COUNTIF COUNTIFS", "rv**", (engine, a) => {
   }
   return n;
 });
-def("SUMIF", "rv?r", (engine, [range, test, target]) => sum(sumIf(engine, target === undefined || target === null ? asMany(range) : resized(target, range), [range, test])));
-def("AVERAGEIF", "rv?r", (engine, [range, test, target]) => mean(sumIf(engine, target === undefined || target === null ? asMany(range) : resized(target, range), [range, test])));
+def("SUMIF", "rv?r", (engine, [range, test, target]) => sum(sumIf(engine, target === undefined || target === null ? asMany(range) : target instanceof Range && isMany(range) ? resized(target, range) : asMany(target), [range, test])));
+def("AVERAGEIF", "rv?r", (engine, [range, test, target]) => mean(sumIf(engine, target === undefined || target === null ? asMany(range) : target instanceof Range && isMany(range) ? resized(target, range) : asMany(target), [range, test])));
 const manyIf = (run: (list: number[]) => number): Run => (engine, [target, ...pairs]) => {
   const range = asMany(target), first = asMany(pairs[0]);
   if (range.height !== first.height || range.width !== first.width) throw VALUE;

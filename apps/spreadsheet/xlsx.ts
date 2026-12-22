@@ -3,13 +3,14 @@ import { BASE, Book, Sheet, type Cell, type Style } from "./book.ts";
 import type { Engine } from "./calc.ts";
 import { functions, lazy } from "./functions.ts";
 import { isDate } from "./format.ts";
-import { address, colName, COLS, readRef, rectName, ROWS, translate, type Rect } from "./refs.ts";
+import { address, colName, COLS, outside, readRef, rectName, ROWS, translate, type Rect } from "./refs.ts";
+import { plainRefs, readTable, type Table } from "./tables.ts";
 import { CellError, errorOf, serial, VALUE, type Value } from "./values.ts";
 import { attribute, child, children, encode, flag, get, Reader, tree, unescape, type Element } from "./xml.ts";
 import { Archive, Packer, type Tick } from "./zip.ts";
 
 // 読んだファイルにあって、保存すると消えるもの。strings/ のキー
-export type Loss = "lossObjects" | "lossConditional" | "lossValidation" | "lossComments" | "lossLinks" | "lossTables" | "lossRich" | "lossArrays" | "lossProtection" | "lossPivot" | "lossMacros" | "lossGroups" | "lossExternal";
+export type Loss = "lossObjects" | "lossConditional" | "lossValidation" | "lossComments" | "lossLinks" | "lossTables" | "lossRich" | "lossArrays" | "lossProtection" | "lossPivot" | "lossMacros" | "lossGroups" | "lossExternal" | "lossFilters";
 
 export class LockedFile extends Error {}
 
@@ -30,9 +31,7 @@ const THEME = ["FFFFFF", "000000", "E7E6E6", "44546A", "4472C4", "ED7D31", "A5A5
 
 // 新しい関数の名前に付ける印。付いていないと Excel が読めない
 const MODERN = new Set(("CONCAT TEXTJOIN IFS SWITCH MAXIFS MINIFS XLOOKUP XMATCH IFNA XOR DAYS ISOWEEKNUM NUMBERVALUE UNICHAR UNICODE FORMULATEXT ISFORMULA SHEET SHEETS BASE DECIMAL COMBINA CEILING.MATH FLOOR.MATH "
-  + "STDEV.S STDEV.P VAR.S VAR.P MODE.SNGL PERCENTILE.INC PERCENTILE.EXC QUARTILE.INC QUARTILE.EXC PERCENTRANK.INC RANK.EQ RANK.AVG FORECAST.LINEAR").split(" "));
-// 文字列の外だけを書き換える
-const outside = (f: string, change: (part: string) => string): string => f.split('"').map((part, i) => (i % 2 ? part : change(part))).join('"');
+  + "STDEV.S STDEV.P VAR.S VAR.P MODE.SNGL PERCENTILE.INC PERCENTILE.EXC QUARTILE.INC QUARTILE.EXC PERCENTRANK.INC RANK.EQ RANK.AVG FORECAST.LINEAR CEILING.PRECISE FLOOR.PRECISE").split(" "));
 const fromFile = (f: string): string => (f.includes("_xl") ? outside(f, part => part.replace(/_xlfn\.(?:_xlws\.)?([A-Z][A-Z0-9.]*)(?=\()/gi, (all, name) => (functions.has(name.toUpperCase()) || lazy.has(name.toUpperCase()) ? name : all))) : f);
 const toFile = (f: string): string => outside(f, part => part.replace(/(?<![\w.])([A-Z][A-Z0-9.]*)(?=\()/gi, (all, name) => (MODERN.has(name.toUpperCase()) ? `_xlfn.${name.toUpperCase()}` : all)));
 
@@ -54,9 +53,11 @@ function tinted(hex: string, tint: number): string {
   return `#${channel(h + 1 / 3)}${channel(h)}${channel(h - 1 / 3)}`;
 }
 
-function readStyles(root: Element | undefined, theme: string[]): Style[] {
+type Color = (node: Element | undefined) => string;
+
+function colorsOf(root: Element | undefined, theme: string[]): Color {
   const custom = children(child(root, "colors", "indexedColors"), "rgbColor").map(c => (get(c, "rgb") ?? "").slice(-6));
-  const color = (node: Element | undefined): string => {
+  return node => {
     if (node === undefined || flag(get(node, "auto"))) return "";
     const tint = Number(get(node, "tint") ?? 0);
     const rgb = get(node, "rgb"), number = get(node, "theme"), indexed = get(node, "indexed");
@@ -65,6 +66,11 @@ function readStyles(root: Element | undefined, theme: string[]): Style[] {
     const hex = indexed === undefined ? undefined : custom[Number(indexed)] ?? INDEXED[Number(indexed)];
     return hex ? tinted(hex, tint) : "";
   };
+}
+
+const ALIGN = ["horizontal", "vertical", "textRotation", "shrinkToFit", "justifyLastLine", "readingOrder"]; // 画面に出せないときも、書き戻すもの
+
+function readStyles(root: Element | undefined, color: Color): Style[] {
   const on = (node: Element | undefined): boolean => node !== undefined && !["0", "false", "none"].includes(get(node, "val") ?? "1");
   const fonts = children(child(root, "fonts"), "font").map(font => ({
     font: get(child(font, "name"), "val") ?? "", size: Number(get(child(font, "sz"), "val") ?? 11),
@@ -81,7 +87,8 @@ function readStyles(root: Element | undefined, theme: string[]): Style[] {
       const kind = get(node, "style");
       return kind && kind !== "none" ? `${kind} ${color(child(node, "color")) || "#000000"}` : "";
     };
-    return { left: side("left", "start"), right: side("right", "end"), top: side("top"), bottom: side("bottom") };
+    const slant = side("diagonal"), up = flag(get(border, "diagonalUp")), down = flag(get(border, "diagonalDown"));
+    return { left: side("left", "start"), right: side("right", "end"), top: side("top"), bottom: side("bottom"), diagonal: slant && (up || down) ? `${up ? "u" : ""}${down ? "d" : ""} ${slant}` : "" };
   });
   const formats = new Map<number, string>(children(child(root, "numFmts"), "numFmt").map(f => [Number(get(f, "numFmtId")), get(f, "formatCode") ?? ""]));
   return children(child(root, "cellXfs"), "xf").map(xf => {
@@ -89,6 +96,8 @@ function readStyles(root: Element | undefined, theme: string[]): Style[] {
     const align = child(xf, "alignment");
     const h = get(align, "horizontal") ?? "", v = get(align, "vertical");
     const format = formats.get(id) ?? FORMATS[id] ?? "";
+    const plain = ["", "general", "left", "right", "center", "top", "bottom", "0", "false"];
+    const kept = ALIGN.map(name => [name, get(align, name) ?? ""]).filter(([, value]) => !plain.includes(value)).filter(([name, value]) => name !== "vertical" || value !== "center");
     return {
       ...BASE, ...fonts[Number(get(xf, "fontId") ?? 0)], ...borders[Number(get(xf, "borderId") ?? 0)],
       fill: fills[Number(get(xf, "fillId") ?? 0)] ?? "",
@@ -97,6 +106,7 @@ function readStyles(root: Element | undefined, theme: string[]): Style[] {
       wrap: flag(get(align, "wrapText")), indent: Number(get(align, "indent") ?? 0),
       format: /^general$/i.test(format) ? "" : format,
       quote: flag(get(xf, "quotePrefix")),
+      align: kept.map(([name, value]) => ` ${name}="${encode(value)}"`).join(""),
     } as Style;
   });
 }
@@ -116,7 +126,7 @@ function cellAt(name: string): [number, number] {
   return [Number(name.slice(i)) - 1, c - 1];
 }
 
-const KEPT = ["printOptions", "pageMargins", "pageSetup", "headerFooter"]; // 中身を見ずに、そのまま書き戻す
+const KEPT = ["printOptions", "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks"]; // 中身を見ずに、そのまま書き戻す
 
 class SheetReader {
   sheet: Sheet;
@@ -130,18 +140,24 @@ class SheetReader {
   #kind = "n";
   #s = 0;
   #value = "";
-  #formula: { text: string; shared: string; array: boolean } | null = null;
+  #formula: { text: string; shared: string; array: Rect | null } | null = null;
   #into: "" | "v" | "f" | "t" = "";
   #cell = false;
   #column = -1;
   #phonetic = false;
+  #views = false; // ユーザー設定のビューの中
+  #arrays: { rect: Rect; f: string }[] = [];
+  #color: Color;
+  #formulas: (f: string, r: number) => string; // ファイルの数式を、このアプリの形に直す
 
-  constructor(sheet: Sheet, shared: string[], styles: number[], dates: boolean[] | null, losses: Set<Loss>) {
+  constructor(sheet: Sheet, shared: string[], styles: number[], dates: boolean[] | null, losses: Set<Loss>, color: Color, formulas: (f: string, r: number) => string) {
     this.sheet = sheet;
     this.#shared = shared;
     this.#styles = styles;
     this.#dates = dates;
     this.losses = losses;
+    this.#color = color;
+    this.#formulas = formulas;
   }
 
   text(text: string): void {
@@ -151,7 +167,17 @@ class SheetReader {
 
   open(name: string, a: string): void {
     const { sheet } = this;
+    if (this.#views) return;
     switch (name) {
+      case "customSheetViews":
+        this.#views = true;
+        return;
+      case "tabColor":
+        sheet.tab = this.#color({ name, attributes: a, children: [], text: "" });
+        return;
+      case "pageSetUpPr":
+        sheet.fit = flag(attribute(a, "fitToPage"));
+        return;
       case "row": {
         this.#r = Number(attribute(a, "r") ?? this.#r + 2) - 1;
         this.#c = -1;
@@ -189,9 +215,8 @@ class SheetReader {
           this.losses.add("lossArrays");
           return;
         }
-        this.#formula = { text: "", shared: kind === "shared" ? attribute(a, "si") ?? "" : "", array: kind === "array" };
+        this.#formula = { text: "", shared: kind === "shared" ? attribute(a, "si") ?? "" : "", array: kind === "array" ? rectOf(attribute(a, "ref")) ?? { r1: this.#r, c1: this.#c, r2: this.#r, c2: this.#c } : null };
         this.#into = "f";
-        if (kind === "array" && attribute(a, "ref")?.includes(":")) this.losses.add("lossArrays");
         return;
       }
       case "col": {
@@ -214,6 +239,10 @@ class SheetReader {
       }
       case "sheetView":
         if (attribute(a, "showGridLines") === "0") sheet.gridlines = false;
+        for (const key of ["zoomScale", "zoomScaleNormal", "showZeros", "showFormulas", "showRowColHeaders", "rightToLeft"]) {
+          const value = attribute(a, key);
+          if (value !== undefined) sheet.viewing += ` ${key}="${encode(value)}"`;
+        }
         return;
       case "pane":
         if (/^frozen/.test(attribute(a, "state") ?? "")) sheet.frozen = { r: Number(attribute(a, "ySplit") ?? 0), c: Number(attribute(a, "xSplit") ?? 0) };
@@ -237,8 +266,9 @@ class SheetReader {
       case "filter":
         sheet.filter?.shown.get(this.#column)?.add(attribute(a, "val") ?? "");
         return;
-      case "dateGroupItem": // 日付の絞り込みは、隠れた行だけを引き継ぐ
+      case "dateGroupItem": case "customFilters": case "top10": case "dynamicFilter": case "colorFilter": case "iconFilter": // 隠れた行だけを引き継ぐ
         sheet.filter?.shown.delete(this.#column);
+        this.losses.add("lossFilters");
         return;
       case "picture": case "sparklineGroups": case "oleObjects": case "controls":
         this.losses.add("lossObjects");
@@ -259,7 +289,7 @@ class SheetReader {
         if (name !== "sheetProtection" || flag(attribute(a, "sheet"))) this.losses.add("lossProtection");
         return;
     }
-    if (KEPT.includes(name)) sheet.extra += `<${name}${a.replace(/\s[\w]+:id="[^"]*"/g, "")}>`;
+    if (KEPT.includes(name) || name === "brk") sheet.extra += `<${name}${a.replace(/\s[\w]+:id="[^"]*"/g, "")}>`;
     else if (sheet.extra && /^(odd|even|first)(Header|Footer)$/.test(name)) {
       sheet.extra += `<${name}>`;
       this.#value = "";
@@ -268,10 +298,14 @@ class SheetReader {
   }
 
   close(name: string): void {
+    if (this.#views) {
+      this.#views = name !== "customSheetViews";
+      return;
+    }
     if (name === "c") return this.#finish();
     if (name === "rPh") this.#phonetic = false;
     if (name === "v" || name === "t" || name === "f") this.#into = "";
-    else if (KEPT.includes(name)) this.sheet.extra += `</${name}>`;
+    else if (KEPT.includes(name) || name === "brk") this.sheet.extra += `</${name}>`;
     else if (/^(odd|even|first)(Header|Footer)$/.test(name)) {
       this.sheet.extra += `${this.#value.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</${name}>`;
       this.#into = "";
@@ -300,7 +334,7 @@ class SheetReader {
     const cell: Cell = { v, s };
     const formula = this.#formula;
     if (formula !== null) {
-      let f = fromFile(formula.text);
+      let f = this.#formulas(formula.text, r);
       if (formula.shared !== "") {
         const master = this.#master.get(formula.shared);
         if (f !== "") this.#master.set(formula.shared, { r, c, f });
@@ -308,10 +342,34 @@ class SheetReader {
       }
       if (f !== "") {
         cell.f = f;
-        if (formula.array) cell.array = true;
+        if (formula.array) {
+          cell.array = true;
+          if (formula.array.r2 > formula.array.r1 || formula.array.c2 > formula.array.c1) this.#arrays.push({ rect: formula.array, f });
+        }
       }
     }
     if (v !== null || cell.f !== undefined || s !== (this.sheet.rowStyles.get(r) ?? this.sheet.colStyles.get(c) ?? 0)) this.sheet.place(r, c, cell);
+  }
+
+  // すべて読んだ後
+  done(): void {
+    const { sheet } = this;
+    // 複数のセルにまたがる配列数式は、1 つずつの数式に分ける
+    for (const { rect, f } of this.#arrays) {
+      this.losses.add("lossArrays");
+      for (const [r, c, cell] of [...sheet.cells(rect)]) {
+        if (cell.f === undefined) sheet.place(r, c, { ...cell, f: `INDEX(${f},${r - rect.r1 + 1},${c - rect.c1 + 1})`, array: true });
+      }
+    }
+    // 絞り込みで隠れた行は、解除したら戻るようにする
+    const { filter } = sheet;
+    if (filter && this.#column >= 0) {
+      for (const r of [...sheet.hiddenRows]) {
+        if (r <= filter.r1 || r > filter.r2) continue;
+        sheet.hiddenRows.delete(r);
+        sheet.filtered.add(r);
+      }
+    }
   }
 }
 
@@ -353,7 +411,9 @@ export async function readXlsx(bytes: Uint8Array, tick: Tick): Promise<Opened> {
     const node = child(themeRoot, name)?.children[0];
     return (get(node, "lastClr") ?? get(node, "val"))?.match(/^[0-9a-f]{6}$/i)?.[0] ?? THEME[i];
   });
-  const read = readStyles(child(tree(await zip.text(part("styles")) ?? ""), "styleSheet"), theme);
+  const looks = child(tree(await zip.text(part("styles")) ?? ""), "styleSheet");
+  const color = colorsOf(looks, theme);
+  const read = readStyles(looks, color);
   if (read.length === 0) read.push(BASE);
   const styles: Style[] = [], ids = new Map<string, number>();
   const map = read.map(style => {
@@ -394,6 +454,8 @@ export async function readXlsx(bytes: Uint8Array, tick: Tick): Promise<Opened> {
 
   const sheets: Sheet[] = [];
   const places: (Sheet | null)[] = [];
+  const paths = new Map<Sheet, string>();
+  const tables = new Map<string, Table>();
   for (const node of children(child(workbook, "sheets"), "sheet")) {
     const link = links.get(get(node, "id") ?? "");
     if (link === undefined || link.kind !== "worksheet") {
@@ -403,22 +465,30 @@ export async function readXlsx(bytes: Uint8Array, tick: Tick): Promise<Opened> {
     }
     const sheet = new Sheet(get(node, "name") ?? `Sheet${sheets.length + 1}`);
     sheet.hidden = (get(node, "state") ?? "visible") !== "visible";
-    const handler = new SheetReader(sheet, shared, map, dates, losses);
+    places.push(sheet);
+    sheets.push(sheet);
+    paths.set(sheet, link.target);
+    for (const other of (await relations(zip, link.target)).values()) {
+      if (/comments?$/i.test(other.kind)) losses.add("lossComments");
+      if (/^pivotTable/.test(other.kind)) losses.add("lossPivot");
+      if (other.kind === "drawing" && /<(?:\w+:)?(?:pic|graphicFrame|sp|cxnSp|grpSp)[\s>]/.test(await zip.text(other.target) ?? "")) losses.add("lossObjects");
+      if (other.kind !== "table") continue;
+      const root = tree(await zip.text(other.target) ?? "");
+      const rect = rectOf(get(child(root, "table"), "ref"));
+      if (rect) for (const [name, table] of readTable(root, sheet.name, rect)) tables.set(name, table);
+    }
+  }
+  for (const [sheet, path] of paths) {
+    const handler = new SheetReader(sheet, shared, map, dates, losses, color, (f, r) => plainRefs(fromFile(f), tables, sheet.name, r));
     const reader = new Reader(handler);
     decoder = new TextDecoder();
-    const found = await zip.read(link.target, async data => {
+    const found = await zip.read(path, async data => {
       reader.push(decoder.decode(data, { stream: true }));
       await tick();
     });
     if (!found) throw new Error("no sheet");
     reader.push(decoder.decode(), true);
-    for (const other of (await relations(zip, link.target)).values()) {
-      if (/comments?$/i.test(other.kind)) losses.add("lossComments");
-      if (/^pivotTable/.test(other.kind)) losses.add("lossPivot");
-      if (other.kind === "drawing" && /<(?:\w+:)?(?:pic|graphicFrame|sp|cxnSp|grpSp)[\s>]/.test(await zip.text(other.target) ?? "")) losses.add("lossObjects");
-    }
-    places.push(sheet);
-    sheets.push(sheet);
+    handler.done();
   }
   if (sheets.length === 0) throw new Error("no sheets");
   if (sheets.every(s => s.hidden)) sheets[0].hidden = false;
@@ -436,7 +506,7 @@ export async function readXlsx(bytes: Uint8Array, tick: Tick): Promise<Opened> {
     if (name === "_xlnm._FilterDatabase") continue;
     const sheet = local === undefined ? undefined : places[Number(local)];
     if (local !== undefined && !sheet) continue;
-    names.set(name.toUpperCase() + (sheet ? `@${sheets.indexOf(sheet)}` : ""), fromFile(node.text));
+    names.set(name.toUpperCase() + (sheet ? `@${sheets.indexOf(sheet)}` : ""), plainRefs(fromFile(node.text), tables, "", -1));
   }
   const tab = places[Number(get(child(workbook, "bookViews", "workbookView"), "activeTab") ?? 0)];
   const active = tab && !tab.hidden ? sheets.indexOf(tab) : sheets.findIndex(s => !s.hidden);
@@ -474,13 +544,15 @@ function writeStyles(book: Book, font: string): string {
       const [kind, color] = value.split(" ");
       return `<${name} style="${kind}"><color ${rgb(color)}/></${name}>`;
     };
-    const borderId = borders.id(`<border>${side("left", s.left)}${side("right", s.right)}${side("top", s.top)}${side("bottom", s.bottom)}<diagonal/></border>`);
+    const [turn, ...rest] = s.diagonal.split(" ");
+    const line = rest.join(" ");
+    const borderId = borders.id(`<border${turn.includes("u") ? ' diagonalUp="1"' : ""}${turn.includes("d") ? ' diagonalDown="1"' : ""}>${side("left", s.left)}${side("right", s.right)}${side("top", s.top)}${side("bottom", s.bottom)}${side("diagonal", line)}</border>`);
     let format = 0;
     if (s.format !== "") {
       format = known.get(s.format) ?? formats.get(s.format) ?? 164 + formats.size;
       if (format >= 164) formats.set(s.format, format);
     }
-    const align = `${s.h ? ` horizontal="${s.h}"` : ""}${s.v ? ` vertical="${s.v === "middle" ? "center" : s.v}"` : ""}${s.wrap ? ' wrapText="1"' : ""}${s.indent ? ` indent="${s.indent}"` : ""}`;
+    const align = `${s.h ? ` horizontal="${s.h}"` : ""}${s.v ? ` vertical="${s.v === "middle" ? "center" : s.v}"` : ""}${s.wrap ? ' wrapText="1"' : ""}${s.indent ? ` indent="${s.indent}"` : ""}${(s.align.match(/ \w+="[^"]*"/g) ?? []).filter(text => !(s.h && text.startsWith(" horizontal")) && !(s.v && text.startsWith(" vertical"))).join("")}`;
     return `<xf numFmtId="${format}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}" xfId="0"${format ? ' applyNumberFormat="1"' : ""}${fontId ? ' applyFont="1"' : ""}${fillId ? ' applyFill="1"' : ""}${borderId ? ' applyBorder="1"' : ""}${s.quote ? ' quotePrefix="1"' : ""}${align ? ` applyAlignment="1"><alignment${align}/></xf>` : "/>"}`;
   });
   const block = (name: string, list: string[]): string => `<${name} count="${list.length}">${list.join("")}</${name}>`;
@@ -493,7 +565,9 @@ const PIECE = 1 << 16;
 
 function* writeSheet(book: Book, engine: Engine, sheet: Sheet, active: boolean, strings: Map<string, number>): Generator<string> {
   const { frozen } = sheet;
-  let out = `${HEAD}<worksheet ${MAIN} xmlns:r="${REL}"><sheetViews><sheetView${sheet.gridlines ? "" : ' showGridLines="0"'}${active ? ' tabSelected="1"' : ""} workbookViewId="0">`;
+  let out = `${HEAD}<worksheet ${MAIN} xmlns:r="${REL}">`;
+  if (sheet.tab || sheet.fit) out += `<sheetPr>${sheet.tab ? `<tabColor rgb="FF${sheet.tab.slice(1).toUpperCase()}"/>` : ""}${sheet.fit ? '<pageSetUpPr fitToPage="1"/>' : ""}</sheetPr>`;
+  out += `<sheetViews><sheetView${sheet.viewing}${sheet.gridlines ? "" : ' showGridLines="0"'}${active ? ' tabSelected="1"' : ""} workbookViewId="0">`;
   if (frozen.r || frozen.c) {
     const pane = frozen.r && frozen.c ? "bottomRight" : frozen.r ? "bottomLeft" : "topRight";
     out += `<pane${frozen.c ? ` xSplit="${frozen.c}"` : ""}${frozen.r ? ` ySplit="${frozen.r}"` : ""} topLeftCell="${address(frozen.r, frozen.c)}" activePane="${pane}" state="frozen"/><selection pane="${pane}"/>`;

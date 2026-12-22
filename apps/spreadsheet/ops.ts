@@ -3,7 +3,7 @@ import type { Book, Cell, Filter, Height, Sheet } from "./book.ts";
 import { fieldValue, parse, quoted } from "./csv.ts";
 import { isDate, show } from "./format.ts";
 import { countLines, lineHeight, textWidth } from "./measure.ts";
-import { COLS, contains, overlaps, ROWS, translate, type Rect } from "./refs.ts";
+import { COLS, contains, overlaps, references, ROWS, translate, type Rect } from "./refs.ts";
 import { CellError, daysIn, parts, serial, type Value } from "./values.ts";
 
 // 絞り込みで隠れた行を除いた、続いている範囲
@@ -236,11 +236,19 @@ export const shownText = (book: Book, sheet: Sheet, r: number, c: number): strin
   return cell ? show(cell.v, book.styles[cell.s].format).text : "";
 };
 
+// 上の行をまとめて計算する、合計などの行か
+export function isTotal(sheet: Sheet, r: number, rect: Rect): boolean {
+  for (const [, , cell] of sheet.cells({ ...rect, r1: r, r2: r })) {
+    if (cell.f !== undefined && references(cell.f).some(({ ref }) => ref.sheet === null && ref.kind === "range" && ref.r1 >= rect.r1 && ref.r1 < ref.r2 && ref.r2 < r && ref.c1 <= rect.c2 && ref.c2 >= rect.c1)) return true;
+  }
+  return false;
+}
+
 export function applyFilter(book: Book, sheet: Sheet, filter: Filter | null): void {
   if (filter) {
     // 下に足した行も含める
     let { r2 } = filter;
-    while (r2 < sheet.extent.r && [...sheet.cells({ r1: r2 + 1, r2: r2 + 1, c1: filter.c1, c2: filter.c2 })].some(([, , cell]) => cell.v !== null)) r2++;
+    while (r2 < sheet.extent.r && !isTotal(sheet, r2 + 1, filter) && [...sheet.cells({ r1: r2 + 1, r2: r2 + 1, c1: filter.c1, c2: filter.c2 })].some(([, , cell]) => cell.v !== null)) r2++;
     filter = { ...filter, r2 };
   }
   const hidden = new Set<number>();

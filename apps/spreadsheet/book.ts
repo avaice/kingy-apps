@@ -3,7 +3,8 @@ import { rewrite, ROWS, COLS, shiftRect, overlaps, type Rect, type Ref } from ".
 import type { Value } from "./values.ts";
 
 // 数式のセルの v は計算の結果。それ以外の項目は、作ったあとで変えない
-export interface Cell { v: Value; f?: string; array?: boolean; s: number }
+// raw は CSV にあった文字。表示する文字と違うときだけ、読んだときの書式と一緒に持つ
+export interface Cell { v: Value; f?: string; array?: boolean; s: number; raw?: { text: string; s: number } }
 
 export interface Style {
   font: string; size: number; bold: boolean; italic: boolean; under: boolean; strike: boolean;
@@ -13,6 +14,9 @@ export interface Style {
   left: string; right: string; top: string; bottom: string;
   format: string;
   quote: boolean; // ' を付けて入力した文字列
+  // 画面には出さず、xlsx に書き戻すもの
+  diagonal: string; // 斜めの罫線。「向き 種類 色」
+  align: string; // 文字の向きや均等割り付けなどの、alignment の属性
 }
 
 export interface Filter extends Rect { shown: Map<number, Set<string>> } // 列ごとの、表示する値
@@ -38,7 +42,11 @@ export class Sheet {
   gridlines = true;
   width = DEFAULT_WIDTH;
   height = DEFAULT_HEIGHT;
-  extra = ""; // 余白と用紙の設定（xlsx のまま持つ）
+  // 画面には出さず、xlsx に書き戻すもの
+  extra = ""; // 余白、用紙、改ページ
+  viewing = ""; // sheetView の属性
+  tab = ""; // 見出しの色
+  fit = false; // 1 ページに収めて印刷する
   #extent: { r: number; c: number } | null = null;
 
   constructor(name: string) {
@@ -126,7 +134,7 @@ const CHANGES = 400000; // 履歴に残すセルの数
 
 export const BASE: Style = {
   font: "", size: 11, bold: false, italic: false, under: false, strike: false, color: "", fill: "", h: "", v: "", wrap: false, indent: 0,
-  left: "", right: "", top: "", bottom: "", format: "", quote: false,
+  left: "", right: "", top: "", bottom: "", format: "", quote: false, diagonal: "", align: "",
 };
 
 export class Book {
@@ -300,12 +308,14 @@ export class Book {
     const key = sheet.name.toLowerCase();
     this.adjust((ref, home) => ((ref.sheet === null ? home === sheet : ref.sheet.toLowerCase() === key) ? shiftRect(ref, axis, at, n) : ref));
     const move = (i: number): number => (i < at ? i : n < 0 && i < at - n ? -1 : i + n);
+    const limit = row ? ROWS : COLS;
+    const fits = (i: number): boolean => i >= 0 && i < limit;
     function shiftMap<T>(map: Map<number, T>): Map<number, T> {
       const out = new Map<number, T>();
-      for (const [i, value] of map) if (move(i) >= 0) out.set(move(i), value);
+      for (const [i, value] of map) if (fits(move(i))) out.set(move(i), value);
       return out;
     }
-    const shiftSet = (set: Set<number>): Set<number> => new Set([...set].map(move).filter(i => i >= 0));
+    const shiftSet = (set: Set<number>): Set<number> => new Set([...set].map(move).filter(fits));
     if (row) {
       this.put(sheet, "rows", shiftMap(sheet.rows));
       this.put(sheet, "heights", shiftMap(sheet.heights));
@@ -437,7 +447,7 @@ export class Book {
       if (to === undefined) memo.set(id, to = this.restyle(id, change(this.styles[id], r, c)));
       return to;
     };
-    const cols = rect.r1 === 0 && rect.r2 === ROWS - 1, rows = !cols && rect.c1 === 0 && rect.c2 === COLS - 1;
+    const cols = rect.r1 === 0 && rect.r2 === ROWS - 1, rows = rect.c1 === 0 && rect.c2 === COLS - 1;
     if (!cols && !rows) {
       for (let r = rect.r1; r <= rect.r2; r++) {
         for (let c = rect.c1; c <= rect.c2; c++) {
@@ -448,20 +458,35 @@ export class Book {
       return;
     }
     for (const [r, c, cell] of [...sheet.cells(rect)]) this.set(sheet, r, c, { ...cell, s: next(cell.s, r, c) });
+    const rowStyles = new Map(sheet.rowStyles);
     if (cols) {
       const styles = new Map(sheet.colStyles);
       for (let c = rect.c1; c <= rect.c2; c++) {
         styles.set(c, next(styles.get(c) ?? 0, -1, c));
-        for (const [r, id] of sheet.rowStyles) if (!sheet.get(r, c)) this.set(sheet, r, c, { v: null, s: next(id, r, c) });
+        if (!rows) for (const [r, id] of sheet.rowStyles) if (!sheet.get(r, c)) this.set(sheet, r, c, { v: null, s: next(id, r, c) });
       }
       this.put(sheet, "colStyles", styles);
+      if (!rows) return;
+      for (const [r, id] of rowStyles) rowStyles.set(r, next(id, r, -1));
+      this.put(sheet, "rowStyles", rowStyles);
       return;
     }
-    const styles = new Map(sheet.rowStyles);
-    for (let r = rect.r1; r <= rect.r2; r++) {
-      for (const [c, id] of sheet.colStyles) if (!sheet.get(r, c)) this.set(sheet, r, c, { v: null, s: next(id, r, c) });
-      styles.set(r, next(styles.get(r) ?? 0, r, -1));
+    // いちばん多い列の書式を行に覚えさせ、違う列にだけ空のセルを作る
+    const counts = new Map([[0, COLS - sheet.colStyles.size]]);
+    for (const id of sheet.colStyles.values()) counts.set(id, (counts.get(id) ?? 0) + 1);
+    const [base] = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a));
+    const others: [number, number][] = [];
+    if (counts.size > 1) {
+      for (let c = 0; c < COLS; c++) {
+        const id = sheet.colStyles.get(c) ?? 0;
+        if (id !== base) others.push([c, id]);
+      }
     }
-    this.put(sheet, "rowStyles", styles);
+    for (let r = rect.r1; r <= rect.r2; r++) {
+      const own = rowStyles.get(r);
+      if (own === undefined) for (const [c, id] of others) if (!sheet.get(r, c)) this.set(sheet, r, c, { v: null, s: next(id, r, c) });
+      rowStyles.set(r, next(own ?? base, r, -1));
+    }
+    this.put(sheet, "rowStyles", rowStyles);
   }
 }

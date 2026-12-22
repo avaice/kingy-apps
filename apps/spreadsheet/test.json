@@ -16,7 +16,7 @@
     "click #choose-list k-checkbox:nth-child(1)",
     "click #choose-list k-checkbox:nth-child(2)",
     "click #choose-ok",
-    "wait 100",
+    "wait 300",
     "shot filtered",
     "key Ctrl+s",
     "wait 500",

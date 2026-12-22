@@ -3,7 +3,7 @@ import { book, cellOf, clip, current, edit, editor, parts, refresh, select, sele
 import { Sheet, type Style } from "./book.ts";
 import { contentOf } from "./editor.ts";
 import { isDate, show as shown } from "./format.ts";
-import { applyFilter, copy, fill, fitRows, hasHeader, matches, paste, pasteText, region, replaced, sort, used, type PasteMode, type Query } from "./ops.ts";
+import { applyFilter, copy, fill, fitRows, hasHeader, isTotal, matches, paste, pasteText, region, replaced, sort, used, type PasteMode, type Query } from "./ops.ts";
 import { COLS, contains, overlaps, rectName, ROWS, type Rect } from "./refs.ts";
 import { ask, message, os, t } from "./ui.ts";
 import { nowSerial } from "./values.ts";
@@ -360,7 +360,10 @@ export async function pasteCells(mode: PasteMode): Promise<void> {
 function table(): Rect {
   const { sheet, state } = view;
   const area = current();
-  return single(area) ? region(sheet, state.r, state.c) : used(sheet, area);
+  if (!single(area)) return used(sheet, area);
+  const rect = region(sheet, state.r, state.c);
+  while (rect.r2 > rect.r1 + 1 && isTotal(sheet, rect.r2, rect)) rect.r2--;
+  return rect;
 }
 
 export async function sortBy(down: boolean, col = view.state.c): Promise<void> {
@@ -485,7 +488,7 @@ export function duplicate(): void {
   for (const [r, row] of sheet.rows) next.rows.set(r, new Map([...row].map(([c, cell]) => [c, { ...cell }])));
   Object.assign(next, {
     widths: sheet.widths, heights: sheet.heights, hiddenRows: sheet.hiddenRows, hiddenCols: sheet.hiddenCols, rowStyles: sheet.rowStyles, colStyles: sheet.colStyles, merges: sheet.merges,
-    frozen: sheet.frozen, filter: sheet.filter, filtered: sheet.filtered, gridlines: sheet.gridlines, width: sheet.width, height: sheet.height, extra: sheet.extra,
+    frozen: sheet.frozen, filter: sheet.filter, filtered: sheet.filtered, gridlines: sheet.gridlines, width: sheet.width, height: sheet.height, extra: sheet.extra, viewing: sheet.viewing, tab: sheet.tab, fit: sheet.fit,
   });
   place(next, book.sheets.indexOf(sheet) + 1);
 }

@@ -1,6 +1,6 @@
 // 数式の計算と、セルの依存関係。変わったセルに関係する数式だけを計算し直す
 import { Book, Sheet, type Cell, type Change } from "./book.ts";
-import { functions, lazy, VOLATILE, type Argument } from "./functions.ts";
+import { functions, lazy, resized, VOLATILE, type Argument } from "./functions.ts";
 import { parse, type Node } from "./formula.ts";
 import { keyOf, ROWS, type Rect } from "./refs.ts";
 import { plain, readInput } from "./format.ts";
@@ -158,7 +158,7 @@ export class Engine {
         return;
       }
       case "name": {
-        const tree = this.#name(node.name);
+        const tree = this.#name(node.name, out.sheet);
         if (tree === null) out.unknown = true;
         else if (!seen.has(node.name)) this.#scan(tree, out, seen.add(node.name));
         return;
@@ -167,6 +167,7 @@ export class Engine {
         if (VOLATILE.has(node.name)) out.volatile = true;
         if (!functions.has(node.name) && !lazy.has(node.name)) out.unknown = true;
         for (const arg of node.args) if (arg) this.#scan(arg, out, seen);
+        if ((node.name === "SUMIF" || node.name === "AVERAGEIF") && node.args[2]) this.#widened(node.args[0], node.args[2], out);
         return;
       case "binary":
         this.#scan(node.b, out, seen);
@@ -176,9 +177,24 @@ export class Engine {
     }
   }
 
+  // SUMIF の合計範囲は、条件の範囲と同じ大きさまで使う
+  #widened(like: Node | null, target: Node, out: Formula): void {
+    const find = (node: Node | null): Range | null => {
+      if (node?.kind === "name") node = this.#name(node.name, out.sheet);
+      if (node?.kind !== "ref") return null;
+      const sheet = node.ref.sheet === null ? out.sheet : this.book.find(node.ref.sheet);
+      return sheet ? new Range(sheet, node.ref.r1, node.ref.c1, node.ref.r2, node.ref.c2) : null;
+    };
+    const a = find(like), b = find(target);
+    if (a && b) out.uses.push(resized(b, a));
+  }
+
   #names = new Map<string, { text: string; tree: Node | null }>();
-  #name(name: string): Node | null {
-    const text = this.book.names.get(name);
+  // sheet だけの名前があれば、それを使う
+  #name(name: string, sheet: Sheet): Node | null {
+    const { names } = this.book, local = `${name}@${this.book.sheets.indexOf(sheet)}`;
+    if (names.has(local)) name = local;
+    const text = names.get(name);
     if (text === undefined) return null;
     let entry = this.#names.get(name);
     if (entry?.text !== text) {
@@ -243,6 +259,11 @@ export class Engine {
       this.#calculate(formula);
       if (++n % 500 === 0) await tick();
     }
+  }
+
+  // 計算できず、ファイルにあった結果を残している数式
+  get stale(): Formula[] {
+    return this.#all().filter(({ unknown, cell }) => unknown && cell.v !== null && cell.v !== NAME);
   }
 
   #reset(): void {
@@ -430,7 +451,7 @@ export class Engine {
     formula.array = cell.array === true;
     try {
       let result = this.evaluate(formula.tree as Node);
-      if (isMany(result)) result = this.#single(result);
+      if (isMany(result)) result = cell.array ? result.at(0, 0) : this.#single(result);
       cell.v = result === null ? 0 : typeof result === "number" && !Number.isFinite(result) ? NUM : result;
     } catch (e) {
       if (!(e instanceof CellError)) {
@@ -475,7 +496,7 @@ export class Engine {
         return v;
       }
       case "name": {
-        const tree = this.#name(node.name);
+        const tree = this.#name(node.name, this.home.sheet);
         if (tree === null) throw NAME;
         return this.evaluate(tree);
       }
@@ -510,7 +531,7 @@ export class Engine {
       return new Range(sheet, ref.r1, ref.c1, ref.r2, ref.c2);
     }
     if (node?.kind === "name") {
-      const tree = this.#name(node.name);
+      const tree = this.#name(node.name, this.home.sheet);
       if (tree) return this.range(tree);
     }
     const value = node && this.evaluate(node);

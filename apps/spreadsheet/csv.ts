@@ -1,8 +1,8 @@
 // CSV と TSV の読み書き
 import { Book, Sheet } from "./book.ts";
-import { readInput, show } from "./format.ts";
+import { isDate, isPercent, readInput, show } from "./format.ts";
 import type { Tick } from "./zip.ts";
-import type { Value } from "./values.ts";
+import { tidy, type Value } from "./values.ts";
 
 export type Encoding = "utf-8" | "utf-8-bom" | "utf-16le" | "shift_jis";
 export interface Text { text: string; encoding: Encoding }
@@ -131,7 +131,8 @@ export async function readCsv(book: Book, sheet: Sheet, text: string, separator:
     row.forEach((field, c) => {
       if (field === "") return;
       const { v, format } = fieldValue(field.replace(/\r\n?/g, "\n"));
-      sheet.place(r, c, { v, s: format ? book.restyle(0, { format }) : 0 });
+      const s = format ? book.restyle(0, { format }) : 0;
+      sheet.place(r, c, exact(v, format ?? "") === field ? { v, s } : { v, s, raw: { text: field, s } });
     });
     if (++r % 200 === 0) await tick();
   }
@@ -140,7 +141,25 @@ export async function readCsv(book: Book, sheet: Sheet, text: string, separator:
 
 export const quoted = (text: string, separator: string): string => (text.includes(separator) || /["\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
 
-export function writeCsv(book: Book, sheet: Sheet, separator: string): string {
+// 書く文字。表示では秒や小数が落ちるときは、落とさずに書く
+function exact(v: Value, format: string): string {
+  if (typeof v !== "number") return show(v, format).text;
+  if (format === "") return String(v);
+  const { text } = show(v, format);
+  const same = (text: string): boolean => {
+    const read = readInput(text).v;
+    return typeof read === "number" && Math.abs(read - v) <= Math.abs(v) * 1e-14;
+  };
+  if (same(text)) return text;
+  if (isDate(format) && v >= 0 && v < 2958466) {
+    const day = v >= 1 ? "yyyy/m/d" : "", codes = v % 1 === 0 ? [day] : ["h:mm", "h:mm:ss", "h:mm:ss.000"].map(time => `${day} ${time}`.trim());
+    const texts = codes.map(code => show(v, code).text);
+    return texts.find(same) ?? texts[texts.length - 1];
+  }
+  return isPercent(format) ? `${tidy(v * 100)}%` : String(v);
+}
+
+export function writeCsv(book: Book, sheet: Sheet, separator: string, newline: string): string {
   const { r: last } = sheet.extent;
   const lines: string[] = [];
   let width = 0;
@@ -150,11 +169,10 @@ export function writeCsv(book: Book, sheet: Sheet, separator: string): string {
     const fields: string[] = [];
     for (let c = 0; c < width; c++) {
       const cell = row?.get(c);
-      // 標準の書式の数は、丸めずに書く
-      fields.push(cell === undefined ? "" : quoted(typeof cell.v === "number" && book.styles[cell.s].format === "" ? String(cell.v) : show(cell.v, book.styles[cell.s].format).text, separator));
+      fields.push(cell === undefined ? "" : quoted(cell.raw?.s === cell.s ? cell.raw.text : exact(cell.v, book.styles[cell.s].format), separator));
     }
     lines.push(fields.join(separator));
   }
   while (lines.length && /^[,;\t]*$/.test(lines[lines.length - 1])) lines.pop();
-  return lines.length ? `${lines.join("\r\n")}\r\n` : "";
+  return lines.length ? lines.join(newline) + newline : "";
 }

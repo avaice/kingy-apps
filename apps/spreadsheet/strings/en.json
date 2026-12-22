@@ -178,5 +178,8 @@
   "lossPivot": "pivot tables",
   "lossMacros": "macros",
   "lossGroups": "outline groups",
-  "lossExternal": "links to other files"
+  "lossExternal": "links to other files",
+  "lossFilters": "filter conditions other than selected values",
+  "stale": "Some formulas can't be calculated and keep the results saved in the file: {list}",
+  "others": "{count} more"
 }

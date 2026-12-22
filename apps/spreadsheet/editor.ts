@@ -4,7 +4,7 @@ import { names } from "./functions.ts";
 import { parse, type Node } from "./formula.ts";
 import { isDate, isPercent, plain, readInput, show } from "./format.ts";
 import { fontSize, lineHeight, textWidth } from "./measure.ts";
-import { rectName, references, refText, quoteSheet, type Rect } from "./refs.ts";
+import { outside, rectName, references, refText, quoteSheet, type Rect } from "./refs.ts";
 import { $, make } from "./ui.ts";
 import { CellError, parts, tidy } from "./values.ts";
 import type { View } from "./view.ts";
@@ -32,12 +32,22 @@ export function contentOf(book: Book, cell: Cell | undefined): string {
   return plain(v);
 }
 
-const outside = (text: string, change: (part: string) => string): string => text.split('"').map((part, i) => (i % 2 ? part : change(part))).join('"');
-
 // 打った数式を整える。全角の記号と英数字は半角に、関数と参照は大文字にする。読めなければ null
-export function tidyFormula(text: string): string | null {
+// sheets にある名前は、そのままにする
+export function tidyFormula(text: string, sheets: string[]): string | null {
   let f = text.replace(/[”“]/g, '"');
-  f = outside(f, part => part.replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, " "));
+  const wide = sheets.filter(name => /[\u3000！-～]/.test(name)).sort((a, b) => b.length - a.length);
+  f = outside(f, part => {
+    let out = "";
+    for (let i = 0; i < part.length; i++) {
+      const name = wide.find(name => part.startsWith(name, i) && /[!！]/.test(part[i + name.length] ?? ""));
+      if (name !== undefined) {
+        out += quoteSheet(name);
+        i += name.length - 1;
+      } else out += part[i] === "\u3000" ? " " : /[！-～]/.test(part[i]) ? String.fromCharCode(part.charCodeAt(i) - 0xfee0) : part[i];
+    }
+    return out;
+  });
   f = f.replace(/^[=+]\s*/, "").trimEnd();
   if (f === "") return null;
   // 閉じていないかっこを補う
@@ -149,16 +159,16 @@ export class Editor {
   }
 
   begin(text: string, typing: boolean, bar = false): void {
-    const { view } = this.#host;
+    const { view, book } = this.#host;
     const { r, c } = view.state;
-    this.active = { sheet: view.sheet, r, c, original: this.bar.value };
+    this.active = { sheet: view.sheet, r, c, original: contentOf(book, view.sheet.get(r, c)) };
     this.typing = typing;
     this.#point = null;
     view.editing = { sheet: view.sheet, r, c };
     view.reveal(r, c);
     this.area.value = text;
+    if (this.bar.value !== text) this.bar.value = text;
     if (!bar) {
-      this.bar.value = text;
       this.area.focus();
       this.area.setSelectionRange(text.length, text.length);
     }

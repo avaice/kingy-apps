@@ -19,6 +19,7 @@ const place = $("place") as Field, grid = $("grid");
 
 // 入力の途中なら、決めてから動かす
 const then = (run: () => unknown) => (): void => {
+  if (busy.count) return refresh();
   void editor.commit().then(done => {
     if (!done) return;
     void run();
@@ -324,6 +325,7 @@ view.scrolled = (): void => {
 place.title = t("place");
 place.addEventListener("submit", () => {
   place.blur();
+  if (busy.count) return refresh();
   const text = place.value.trim();
   const at = book.names.get(text.toUpperCase()) ?? text;
   const [found] = references(at);
@@ -359,12 +361,16 @@ function closeFind(): void {
   editor.focus();
 }
 for (const [id, key] of [["find-label", "findLabel"], ["to-label", "toLabel"], ["find-prev", "findPrev"], ["find-next", "findNext"], ["to-one", "replaceOne"], ["to-all", "replaceAll"], ["find-case", "matchCase"], ["find-exact", "wholeCell"]]) $(id).textContent = t(key);
-$("find-text").addEventListener("submit", () => void find(query(), 1));
-$("to-text").addEventListener("submit", () => void replaceOne(query(), ($("to-text") as Field).value));
-$("find-prev").addEventListener("click", () => void find(query(), -1));
-$("find-next").addEventListener("click", () => void find(query(), 1));
-$("to-one").addEventListener("click", () => void replaceOne(query(), ($("to-text") as Field).value));
-$("to-all").addEventListener("click", () => void replaceAll(query(), ($("to-text") as Field).value));
+const search = (id: string, event: string, run: () => Promise<void>): void => $(id).addEventListener(event, () => {
+  if (!busy.count) void run();
+});
+const into = (): string => ($("to-text") as Field).value;
+search("find-text", "submit", () => find(query(), 1));
+search("to-text", "submit", () => replaceOne(query(), into()));
+search("find-prev", "click", () => find(query(), -1));
+search("find-next", "click", () => find(query(), 1));
+search("to-one", "click", () => replaceOne(query(), into()));
+search("to-all", "click", () => replaceAll(query(), into()));
 $("find-x").addEventListener("click", closeFind);
 
 // ---- マウス ----
@@ -727,7 +733,7 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
 
 editor.bar.title = t("formulaBar");
 editor.bar.addEventListener("focus", () => {
-  if (editor.active === null && !busy.count) editor.begin(editor.bar.value, false, true);
+  if (editor.active === null && !busy.count) editor.begin(content(), false, true);
 });
 
 busy.closed = (): void => {

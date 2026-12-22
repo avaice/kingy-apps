@@ -245,7 +245,7 @@ export function cellOf(sheet: Sheet, r: number, c: number, text: string): Cell |
   const { format, quote, wrap } = book.styles[s];
   let v: Value = null, f: string | undefined, auto = "", quoted = false;
   if (format !== "@" && /^[=＝][^]/.test(text)) {
-    const tidied = tidyFormula(text);
+    const tidied = tidyFormula(text, book.sheets.map(sheet => sheet.name));
     if (tidied === null) return null;
     f = tidied;
     auto = formulaFormat(book, sheet, f);
