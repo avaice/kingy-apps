@@ -4,6 +4,7 @@ import { holiday } from "./holidays.ts";
 
 type Vars = Record<string, string | number>;
 interface Field extends HTMLElement { value: string }
+interface Button extends HTMLElement { disabled: boolean }
 interface Check extends HTMLElement { checked: boolean }
 interface Choice { label: string; value: string }
 
@@ -532,12 +533,18 @@ function openEditor(target: Occurrence | null, allDay = view === "month"): void 
   measure();
   renderEditor();
   original = typed();
-  $("veil").hidden = false;
+  setModal(true);
   $("name").focus();
 }
 
+// 開いている間は、後ろのボタンへ Tab で移らないようにする
+function setModal(on: boolean): void {
+  $("veil").hidden = !on;
+  for (const id of ["today", "add"]) ($(id) as Button).disabled = on;
+}
+
 function closeEditor(): void {
-  $("veil").hidden = true;
+  setModal(false);
   $("view").focus();
 }
 
@@ -604,10 +611,7 @@ for (const id of ["end-day", "end-time"]) {
   });
 }
 field("until").addEventListener("input", renderEditor);
-$("repeat").addEventListener("change", () => {
-  renderEditor();
-  $(field("repeat").value === "none" ? "memo" : "until").focus();
-});
+$("repeat").addEventListener("change", renderEditor);
 $("all-day").addEventListener("change", () => {
   const allDay = ($("all-day") as Check).checked;
   const [first, last] = [parseDay(field("start-day").value), parseDay(field("end-day").value)];
@@ -677,32 +681,30 @@ $("view").addEventListener("keydown", (e: KeyboardEvent) => {
   VIEW_KEYS[e.key]();
 });
 
-// Tab で移る所。編集中は編集画面の中だけ、ほかはツールバー、表示、選んでいる日の予定
-function focusStops(): HTMLElement[] {
-  if (!$("veil").hidden) return Array.from(document.querySelectorAll("#editor k-field, #editor k-checkbox, #editor k-select, #editor k-textarea, #editor k-button")) as HTMLElement[];
-  return (Array.from(document.querySelectorAll("#toolbar k-button, #toolbar .tool, #view, #view .event, #view .more")) as HTMLElement[])
-    .filter(e => e.dataset.from === undefined || Number(e.dataset.from) <= selected && Number(e.dataset.to) >= selected);
-}
-
+// Tab で、ツールバー、表示、選んでいる日の予定を順に移る
 function moveFocus(by: number): void {
-  const stops = focusStops().filter(e => e.offsetWidth > 0);
+  const stops = (Array.from(document.querySelectorAll("#toolbar k-button, #toolbar .tool, #view, #view .event, #view .more")) as HTMLElement[])
+    .filter(e => e.offsetWidth > 0 && (e.dataset.from === undefined || Number(e.dataset.from) <= selected && Number(e.dataset.to) >= selected));
   const at = stops.indexOf(document.activeElement as HTMLElement);
-  const from = at < 0 && $("veil").hidden ? stops.indexOf($("view")) : at;
-  const to = stops[(from + by + stops.length) % stops.length];
+  const to = stops[((at < 0 ? stops.indexOf($("view")) : at) + by + stops.length) % stops.length];
   to.focus();
   if (to.classList.contains("event")) to.scrollIntoView({ block: "nearest" });
 }
 
 document.addEventListener("keydown", (e: KeyboardEvent) => {
   if (asking) return;
-  if (e.key === "Tab") moveFocus(e.shiftKey ? -1 : 1);
-  else if (!$("veil").hidden) {
+  if (!$("veil").hidden) {
     if (e.key === "Escape") {
-      if (e.target === $("repeat")) return; // 開いている選択肢を閉じるのは部品に任せる
+      if (e.target === $("repeat")) {
+        // 開いている選択肢を閉じるのは部品に任せる。次の Esc で編集画面を閉じられるように、次の欄へ移る
+        setTimeout(() => $(field("repeat").value === "none" ? "memo" : "until").focus(), 0);
+        return;
+      }
       closeEditor();
     } else if (e.ctrlKey && e.key.toLowerCase() === "s") void saveEditor();
     else return;
-  } else if (e.ctrlKey && e.key.toLowerCase() === "n") openEditor(null);
+  } else if (e.key === "Tab") moveFocus(e.shiftKey ? -1 : 1);
+  else if (e.ctrlKey && e.key.toLowerCase() === "n") openEditor(null);
   else if (e.ctrlKey && e.key.toLowerCase() === "g") void goTo();
   else return;
   e.preventDefault();
