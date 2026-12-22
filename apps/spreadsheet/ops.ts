@@ -244,11 +244,18 @@ export const shownText = (book: Book, sheet: Sheet, r: number, c: number): strin
 
 const TOTAL = /(^|[^\w.])(SUM|SUBTOTAL|AGGREGATE|PRODUCT|AVERAGE|MEDIAN|COUNT|COUNTA|MAX|MIN)\(\s*(\d+\s*,\s*){0,2}$/i;
 
+// 上の行の最大や個数に数を足す連番
+const numbering = (before: string, after: string): boolean => /(^|[^\w.])(MAX|COUNT|COUNTA)\(\s*$/i.test(before) && (/^[^()]*\)\s*\+\s*\d/.test(after) || /\d\s*\+\s*\w+\(\s*$/.test(before));
+
 // 数式の中で集計している、同じ列の上の行の範囲
 function totals(sheet: Sheet, r: number, c: number): Rect[] {
   const f = sheet.get(r, c)?.f;
   if (f === undefined) return [];
-  return references(f).filter(({ ref, start }) => ref.sheet === null && ref.c1 === c && ref.c2 === c && ref.r2 < r && TOTAL.test(f.slice(0, start))).map(({ ref }) => ref);
+  return references(f).filter(({ ref, start, end }) => {
+    if (ref.sheet !== null || ref.c1 !== c || ref.c2 !== c || ref.r2 >= r) return false;
+    const before = f.slice(0, start);
+    return TOTAL.test(before) && !numbering(before, f.slice(end));
+  }).map(({ ref }) => ref);
 }
 
 // 先頭からのすべての行を集計する、合計などの行か。前の行までの累計や連番は、データの行とみなす
