@@ -1,0 +1,9 @@
+{
+  "name": { "en": "Spreadsheet", "ja": "表計算" },
+  "icon": "icon.png",
+  "small_icon": "small_icon.png",
+  "permissions": ["Read", "Write"],
+  "file_types": ["xlsx", "xlsm", "csv", "tsv"],
+  "min_width": 860,
+  "min_height": 360
+}

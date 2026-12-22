@@ -1,0 +1,8 @@
+{
+  "version": "1.0",
+  "category": "office",
+  "description": {
+    "en": "A spreadsheet with formulas, sorting and filtering. Opens and saves Excel (.xlsx) and CSV files.",
+    "ja": "数式、並べ替え、フィルターが使える表計算です。Excel（.xlsx）と CSV のファイルを開いて保存できます。"
+  }
+}
