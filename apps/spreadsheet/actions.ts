@@ -1,5 +1,5 @@
 // メニューとツールバーから呼ぶ、選んだ範囲への操作
-import { book, cellOf, clip, current, edit, editor, parts, refresh, select, selectRect, show, single, view, wholeCols, wholeRows } from "./app.ts";
+import { book, cellOf, clip, current, edit, editor, parts, putFormula, refresh, select, selectRect, show, single, view, wholeCols, wholeRows } from "./app.ts";
 import { Sheet, type Style } from "./book.ts";
 import { contentOf } from "./editor.ts";
 import { isDate, show as shown } from "./format.ts";
@@ -440,7 +440,7 @@ export async function replaceOne(query: Query, to: string): Promise<void> {
   if (query.text === "") return;
   if (hit(state.r, state.c, query)) {
     const cell = swapped(sheet, state.r, state.c, query, to);
-    if (cell !== null) edit(() => book.set(sheet, state.r, state.c, cell));
+    if (cell !== null && !edit(() => (cell?.f === undefined ? book.set(sheet, state.r, state.c, cell) : putFormula(sheet, state.r, state.c, cell)))) return;
   }
   await find(query, 1);
 }
@@ -450,7 +450,7 @@ export async function replaceAll(query: Query, to: string): Promise<void> {
   if (query.text === "") return;
   let count = 0;
   const area = current();
-  edit(() => {
+  const done = edit(() => {
     for (const [r, c] of [...sheet.cells(single(area) ? { r1: 0, c1: 0, r2: ROWS - 1, c2: COLS - 1 } : area)]) {
       if (sheet.rowHidden(r) || !hit(r, c, query)) continue;
       const cell = swapped(sheet, r, c, query, to);
@@ -459,7 +459,7 @@ export async function replaceAll(query: Query, to: string): Promise<void> {
       count++;
     }
   });
-  await message(count ? t("replacedCount", { count }) : t("notFound", { text: query.text }));
+  if (done) await message(count ? t("replacedCount", { count }) : t("notFound", { text: query.text }));
 }
 
 // ---- シート ----

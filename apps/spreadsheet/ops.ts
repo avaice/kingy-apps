@@ -242,21 +242,19 @@ export const shownText = (book: Book, sheet: Sheet, r: number, c: number): strin
   return cell ? show(cell.v, book.styles[cell.s].format).text : "";
 };
 
-// 列の上の行をまとめて集計する数式なら、その範囲
-function totals(sheet: Sheet, r: number, c: number): Rect | null {
+const TOTAL = /(^|[^\w.])(SUM|SUBTOTAL|AGGREGATE|PRODUCT|AVERAGE|MEDIAN|COUNT|COUNTA|MAX|MIN)\(\s*(\d+\s*,\s*){0,2}$/i;
+
+// 数式の中で集計している、同じ列の上の行の範囲
+function totals(sheet: Sheet, r: number, c: number): Rect[] {
   const f = sheet.get(r, c)?.f;
-  if (f === undefined) return null;
-  const found = references(f);
-  if (found.length !== 1 || !/^(SUM|SUBTOTAL|AGGREGATE|AVERAGE|COUNT|COUNTA|MAX|MIN)\((\d+,){0,2}$/i.test(f.slice(0, found[0].start)) || f.slice(found[0].end) !== ")") return null;
-  const { ref } = found[0];
-  return ref.sheet === null && ref.c1 === c && ref.c2 === c && ref.r2 < r ? ref : null;
+  if (f === undefined) return [];
+  return references(f).filter(({ ref, start }) => ref.sheet === null && ref.c1 === c && ref.c2 === c && ref.r2 < r && TOTAL.test(f.slice(0, start))).map(({ ref }) => ref);
 }
 
-// 先頭からのすべての行を集計する、合計などの行か。前の行までの累計は、データの行とみなす
+// 先頭からのすべての行を集計する、合計などの行か。前の行までの累計や連番は、データの行とみなす
 export function isTotal(sheet: Sheet, r: number, rect: Rect): boolean {
   for (let c = rect.c1; c <= Math.min(rect.c2, sheet.extent.c); c++) {
-    const sum = totals(sheet, r, c);
-    if (sum && sum.r1 <= rect.r1 + 1 && sum.r1 < sum.r2 && totals(sheet, sum.r2, c) === null) return true;
+    if (totals(sheet, r, c).some(({ r1, r2 }) => r1 <= rect.r1 + 1 && r2 > rect.r1 + 1 && totals(sheet, r2, c).length === 0)) return true;
   }
   return false;
 }

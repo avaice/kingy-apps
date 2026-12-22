@@ -175,6 +175,7 @@
   "lossTables": "テーブルの設定",
   "lossRich": "セルの中の一部の文字の書式",
   "lossArrays": "What-If 分析のデータテーブル",
+  "lossSpans": "大きすぎる配列数式の範囲",
   "lossProtection": "保護",
   "lossPivot": "ピボットテーブル",
   "lossMacros": "マクロ",

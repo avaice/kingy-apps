@@ -10,13 +10,14 @@ import { attribute, child, children, encode, flag, get, Reader, tree, unescape, 
 import { Archive, Packer, type Tick } from "./zip.ts";
 
 // 読んだファイルにあって、保存すると消えるもの。strings/ のキー
-export type Loss = "lossObjects" | "lossConditional" | "lossValidation" | "lossComments" | "lossLinks" | "lossTables" | "lossRich" | "lossArrays" | "lossProtection" | "lossPivot" | "lossMacros" | "lossGroups" | "lossExternal" | "lossFilters";
+export type Loss = "lossObjects" | "lossConditional" | "lossValidation" | "lossComments" | "lossLinks" | "lossTables" | "lossRich" | "lossArrays" | "lossSpans" | "lossProtection" | "lossPivot" | "lossMacros" | "lossGroups" | "lossExternal" | "lossFilters";
 
 export class LockedFile extends Error {}
 
 const POINT = 4 / 3; // 1 ポイントの画素
 const DIGIT = 7; // 列の幅の単位（数字 1 文字の画素）
 const PAD = 5;
+const SPREAD = 200000; // 配列数式を分ける、1 シートのセルの数の上限
 
 const FORMATS: Record<number, string> = {
   1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00", 5: "¥#,##0;¥-#,##0", 6: "¥#,##0;[Red]¥-#,##0", 7: "¥#,##0.00;¥-#,##0.00", 8: "¥#,##0.00;[Red]¥-#,##0.00", 9: "0%", 10: "0.00%", 11: "0.00E+00", 12: "# ?/?", 13: "# ??/??",
@@ -354,9 +355,15 @@ class SheetReader {
   // すべて読んだ後
   done(): void {
     const { sheet } = this;
+    let left = SPREAD;
     for (const { rect, f } of this.#arrays) {
-      if ([...sheet.cells(rect)].some(([r, c, cell]) => cell.f !== undefined && (r !== rect.r1 || c !== rect.c1))) continue;
       const h = rect.r2 - rect.r1 + 1, w = rect.c2 - rect.c1 + 1;
+      if (h * w > left) {
+        this.losses.add("lossSpans");
+        continue;
+      }
+      left -= h * w;
+      if ([...sheet.cells(rect)].some(([r, c, cell]) => cell.f !== undefined && (r !== rect.r1 || c !== rect.c1))) continue;
       for (let r = 0; r < h; r++) {
         for (let c = 0; c < w; c++) {
           const old = sheet.get(rect.r1 + r, rect.c1 + c);

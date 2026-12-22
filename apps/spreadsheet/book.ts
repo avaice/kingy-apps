@@ -204,9 +204,12 @@ export class Book {
     return this.#redo.length > 0;
   }
 
-  // run の中の変更を、1 回で元に戻せるようにまとめる
-  edit(run: () => void): void {
-    if (this.#open !== null) return run();
+  // run の中の変更を、1 回で元に戻せるようにまとめる。取り消したら false
+  edit(run: () => void): boolean {
+    if (this.#open !== null) {
+      run();
+      return true;
+    }
     const before = this.#view();
     const changes: Change[] = this.#open = [];
     const cancel = (): void => {
@@ -216,7 +219,8 @@ export class Book {
       run();
       if (changes.some(change => ("sheet" in change ? change.before?.span ?? change.after?.span : change.key === "rows")) && this.#split()) {
         cancel();
-        return this.refused();
+        this.refused();
+        return false;
       }
     } catch (e) {
       cancel();
@@ -224,7 +228,7 @@ export class Book {
     } finally {
       this.#open = null;
     }
-    if (changes.length === 0) return;
+    if (changes.length === 0) return true;
     this.#undo.push({ changes, before, after: null, id: this.#count++ });
     this.#redo = [];
     let total = 0;
@@ -237,6 +241,7 @@ export class Book {
       }
     }
     this.#notify(changes);
+    return true;
   }
 
   // 一部が欠けた配列数式があるか

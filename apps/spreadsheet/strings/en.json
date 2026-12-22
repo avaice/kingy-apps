@@ -175,6 +175,7 @@
   "lossTables": "table settings",
   "lossRich": "formatting of part of a cell",
   "lossArrays": "what-if data tables",
+  "lossSpans": "ranges of very large array formulas",
   "lossProtection": "protection",
   "lossPivot": "pivot tables",
   "lossMacros": "macros",

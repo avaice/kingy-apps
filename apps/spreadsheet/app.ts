@@ -264,8 +264,23 @@ export function cellOf(sheet: Sheet, r: number, c: number, text: string): Cell |
   if (auto && format === "") s = book.restyle(s, { format: auto });
   if (quote !== quoted) s = book.restyle(s, { quote: quoted });
   if (!wrap && typeof v === "string" && v.includes("\n")) s = book.restyle(s, { wrap: true });
-  if (f !== undefined) return old?.f !== undefined && old.array ? { v: null, f, s, array: true } : { v: null, f, s };
+  if (f !== undefined) {
+    if (old?.f === undefined || !old.array) return { v: null, f, s };
+    return old.span ? { v: null, f, s, array: true, span: old.span } : { v: null, f, s, array: true };
+  }
   return v === null && s === (sheet.rowStyles.get(r) ?? sheet.colStyles.get(c) ?? 0) ? undefined : { v, s };
+}
+
+// 数式を書き込む。複数のセルにまたがる配列数式なら、全体を書き換える
+export function putFormula(sheet: Sheet, r: number, c: number, cell: Cell): void {
+  const span = sheet.get(r, c)?.span;
+  if (!span) return book.set(sheet, r, c, cell);
+  for (let i = 0; i < span.h; i++) {
+    for (let j = 0; j < span.w; j++) {
+      const at: [number, number] = [r - span.r + i, c - span.c + j], old = sheet.get(...at) as Cell;
+      book.set(sheet, ...at, { ...old, v: null, f: cell.f });
+    }
+  }
 }
 
 async function enter(text: string, all: boolean): Promise<boolean> {
@@ -277,17 +292,7 @@ async function enter(text: string, all: boolean): Promise<boolean> {
     return false;
   }
   book.edit(() => {
-    const span = sheet.get(r, c)?.span;
-    if (span && cell?.f !== undefined) {
-      // 配列数式は、全体を書き換える
-      for (let i = 0; i < span.h; i++) {
-        for (let j = 0; j < span.w; j++) {
-          const at: [number, number] = [r - span.r + i, c - span.c + j], old = sheet.get(...at) as Cell;
-          book.set(sheet, ...at, { ...old, v: null, f: cell.f });
-        }
-      }
-      return;
-    }
+    if (cell?.f !== undefined && sheet.get(r, c)?.span) return putFormula(sheet, r, c, cell);
     book.set(sheet, r, c, cell);
     if (all) {
       for (const area of view.state.areas.flatMap(area => parts(sheet, area))) {
@@ -314,6 +319,6 @@ export function parts(sheet: Sheet, rect: Rect): Rect[] {
 
 export const content = (): string => contentOf(book, view.sheet.get(view.state.r, view.state.c));
 
-export function edit(run: () => void): void {
-  book.edit(run);
+export function edit(run: () => void): boolean {
+  return book.edit(run);
 }
