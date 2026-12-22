@@ -115,7 +115,7 @@ export function paste(book: Book, sheet: Sheet, copied: Copied, target: Rect, mo
 export function pasteText(book: Book, sheet: Sheet, r: number, c: number, text: string): Rect | null {
   const rows = [...parse(text, "\t")];
   if (rows.length === 0) return null;
-  const width = Math.max(...rows.map(row => row.length));
+  const width = rows.reduce((n, row) => Math.max(n, row.length), 0);
   if (r + rows.length > ROWS || c + width > COLS) return null;
   rows.forEach((row, i) => row.forEach((field, j) => {
     const s = sheet.styleAt(r + i, c + j);

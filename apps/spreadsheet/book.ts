@@ -138,6 +138,7 @@ export class Book {
   #redo: Step[] = [];
   #open: Change[] | null = null;
   #count = 1;
+  #base = 0; // 履歴の始まりの状態の番号
   #view: () => unknown;
   #changed: (changes: Change[], structural: boolean) => void;
 
@@ -155,6 +156,7 @@ export class Book {
     this.#styleIds = new Map(styles.map((style, i) => [JSON.stringify(style), i]));
     this.#undo = [];
     this.#redo = [];
+    this.#base = this.#count++;
   }
 
   style(style: Style): number {
@@ -179,7 +181,7 @@ export class Book {
 
   // 今の状態の番号。保存したときの番号と違えば、変更がある
   get state(): number {
-    return this.#undo[this.#undo.length - 1]?.id ?? 0;
+    return this.#undo[this.#undo.length - 1]?.id ?? this.#base;
   }
 
   get canUndo(): boolean {
@@ -210,6 +212,7 @@ export class Book {
     for (let i = this.#undo.length; i-- > 0;) {
       total += this.#undo[i].changes.length;
       if (i < this.#undo.length - 1 && total > CHANGES || this.#undo.length - i > STEPS) {
+        this.#base = this.#undo[i].id;
         this.#undo.splice(0, i + 1);
         break;
       }

@@ -93,6 +93,8 @@ export async function load(path: string): Promise<boolean> {
   });
 }
 
+const lost = (): string => [...losses].map(loss => t(loss)).join(t("comma"));
+
 // CSV にすると失われるものがあるか
 function onlyValues(): boolean {
   const { sheet } = view;
@@ -102,15 +104,19 @@ function onlyValues(): boolean {
   return true;
 }
 
-async function write(path: string): Promise<boolean> {
+// told は、消えるものをもう示したとき
+async function write(path: string, told: boolean): Promise<boolean> {
   const kind = extension(path);
   const text = TEXTS.includes(kind);
   if (text && !onlyValues() && !(agreed && path === file.path)) {
     if (await message(t("csvLoss"), [{ label: t("doSave"), value: "yes" }, { label: t("cancel"), value: "" }]) !== "yes") return false;
   }
+  if (!text && losses.size && !told) {
+    if (await message(t("xlsxDrop", { list: lost() }), [{ label: t("doSave"), value: "yes" }, { label: t("cancel"), value: "" }]) !== "yes") return false;
+  }
   return during(t("saving"), async () => {
     try {
-      let bytes: Uint8Array | null;
+      let bytes: Uint8Array | null, form: typeof source = null;
       if (text) {
         const separator = source && path === file.path ? source.separator : kind === "tsv" ? "\t" : ",";
         let encoding = source?.encoding ?? "utf-8-bom";
@@ -121,13 +127,13 @@ async function write(path: string): Promise<boolean> {
           encoding = "utf-8-bom";
           bytes = encodeText(content, encoding) as Uint8Array;
         }
-        source = { encoding, separator };
+        form = { encoding, separator };
       } else {
         bytes = await writeXlsx(book, engine, book.sheets.indexOf(view.sheet), os.language === "ja" ? "游ゴシック" : "Calibri", tick);
-        source = null;
-        losses = new Set();
       }
       if (!os.writeFile(path, bytes)) throw new Error("unwritable");
+      source = form;
+      if (!text) losses = new Set();
     } catch {
       await message(t("saveFailed"));
       return false;
@@ -139,22 +145,21 @@ async function write(path: string): Promise<boolean> {
   });
 }
 
-export async function saveAs(): Promise<boolean> {
+export async function saveAs(told = false): Promise<boolean> {
   if (!await editor.commit()) return false;
   const path = await chooseFile(true, file.path);
-  return path !== null && await write(path);
+  return path !== null && await write(path, told);
 }
 
 export async function save(): Promise<boolean> {
   if (!await editor.commit()) return false;
   if (file.path === null || extension(file.path) === "xlsm") return saveAs();
-  if (losses.size) {
-    const list = [...losses].map(loss => t(loss)).join(t("comma"));
-    const answer = await message(t("xlsxLoss", { list }), [{ label: t("saveOther"), value: "other" }, { label: t("saveOver"), value: "yes" }, { label: t("cancel"), value: "" }]);
-    if (answer === "other") return saveAs();
+  if (losses.size && !TEXTS.includes(extension(file.path))) {
+    const answer = await message(t("xlsxLoss", { list: lost() }), [{ label: t("saveOther"), value: "other" }, { label: t("saveOver"), value: "yes" }, { label: t("cancel"), value: "" }]);
+    if (answer === "other") return saveAs(true);
     if (answer !== "yes") return false;
   }
-  return write(file.path);
+  return write(file.path, true);
 }
 
 // 変更があれば、どうするか聞く。続けてよければ true

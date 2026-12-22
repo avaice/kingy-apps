@@ -155,6 +155,7 @@
   "overwrite": "\"{name}\" already exists. Replace it?",
   "csvLoss": "Only the values on this sheet are saved. Formulas, formatting and other sheets are lost.",
   "xlsxLoss": "Saving over this file removes: {list}",
+  "xlsxDrop": "Not saved: {list}",
   "comma": ", ",
   "notShiftJis": "Some characters can't be written in Shift_JIS. The file will be saved as UTF-8.",
   "loading": "Loading...",
