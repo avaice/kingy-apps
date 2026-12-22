@@ -6,6 +6,8 @@
   catalog.py test <id>...                test.json を流す
   catalog.py plan --url <URL> [--initial] 公開中のカタログと比べて、作り直すアプリを決める
   catalog.py build                       plan で決めたアプリの .kpkg と、公開するサイトを作る
+  catalog.py sign                        サイトのカタログに署名する
+plan と sign には、環境変数 CATALOG_KEY に署名の秘密鍵（PEM）が要る
 """
 import argparse
 import hashlib
@@ -16,6 +18,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -155,19 +158,63 @@ def changed_since(base):
     return [app for app, tree in sorted(now.items()) if everything or before.get(app) != tree]
 
 
+# ---- 署名 ----
+
+def openssl(command, *options, **files):
+    """鍵を一時ファイルに置いて openssl を動かす。files は「オプション名=中身」"""
+    key = os.environ.get("CATALOG_KEY")
+    if not key:
+        raise Error("CATALOG_KEY がありません")
+    with tempfile.TemporaryDirectory() as folder:
+        args = []
+        for name, data in {"inkey": key.strip().encode() + b"\n", **files}.items():
+            path = Path(folder, name)
+            path.touch(mode=0o600)
+            path.write_bytes(data)
+            args += [f"-{name}", path]
+        return subprocess.run(["openssl", command, *options, *args], capture_output=True)
+
+
+def sign(data):
+    result = openssl("pkeyutl", "-sign", "-rawin", **{"in": data})
+    if result.returncode != 0 or len(result.stdout) != 64:
+        raise Error("署名できません。CATALOG_KEY は Ed25519 の秘密鍵（PEM）")
+    return result.stdout
+
+
+def signed(data, signature):
+    return openssl("pkeyutl", "-verify", "-rawin", **{"in": data, "sigfile": signature}).returncode == 0
+
+
 # ---- 公開 ----
 
-def fetch(url):
-    """公開中のカタログ。まだない（404）ときだけ None。ほかの失敗では止める"""
+def download(url):
+    """404 なら None。ほかの失敗では止める"""
     request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
-            catalog = json.loads(response.read())
+            return response.read()
     except urllib.error.HTTPError as error:
         if error.code == 404:
             return None
         raise Error(f"{url}: {error}") from error
-    except (OSError, ValueError) as error:
+    except OSError as error:
+        raise Error(f"{url}: {error}") from error
+
+
+def fetch(url, initial):
+    """公開中のカタログ。まだない（404）ときだけ None。initial なら、署名の合わないものもないものとして扱う"""
+    data = download(url)
+    if data is None:
+        return None
+    path, *query = url.split("?", 1)
+    signature = download("?".join([f"{path}.sig", *query]))
+    valid = signature is not None and signed(data, signature)
+    if not valid and initial:
+        return None
+    try:
+        catalog = json.loads(data)
+    except ValueError as error:
         raise Error(f"{url}: {error}") from error
     if not isinstance(catalog, dict) or catalog.get("format") != FORMAT:
         raise Error(f"{url}: カタログの形式が違います")
@@ -177,6 +224,9 @@ def fetch(url):
             entry["package"]["url"], entry["package"]["sha256"], entry["package"]["format"]
     except (KeyError, TypeError) as error:
         raise Error(f"{url}: カタログが壊れています") from error
+    # 前の値を写して署名するので、署名の合わないものは使わない
+    if catalog["apps"] and not valid:
+        raise Error(f"{url}: カタログの署名が合いません")
     return catalog
 
 
@@ -193,7 +243,7 @@ def released():
 def plan(url, initial):
     check()
     builds = released()
-    catalog = fetch(url)
+    catalog = fetch(url, initial)
     if catalog is None and builds and not initial:
         raise Error(f"{url}: 公開したことがあるのに、カタログがありません")
     previous = {entry["id"]: entry for entry in catalog["apps"]} if catalog else {}
@@ -273,6 +323,7 @@ def main():
     planning.add_argument("--url", required=True)
     planning.add_argument("--initial", action="store_true")
     commands.add_parser("build")
+    commands.add_parser("sign")
     changed = commands.add_parser("changed")
     changed.add_argument("base")
     args = parser.parse_args()
@@ -287,8 +338,11 @@ def main():
             print(" ".join(changed_since(args.base)))
         elif args.command == "plan":
             plan(args.url, args.initial)
-        else:
+        elif args.command == "build":
             build_site()
+        else:
+            path = SITE / "catalog.json"
+            path.with_name("catalog.json.sig").write_bytes(sign(path.read_bytes()))
     except Error as error:
         sys.exit(str(error))
     except subprocess.CalledProcessError as error:
