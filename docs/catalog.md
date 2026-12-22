@@ -120,6 +120,8 @@ main に push すると `publish.yml` が動く。
 
 `check.yml` が、すべてのアプリの形を調べ、main から変わったアプリの `test.json` を流す。`kingy/` を新しくした PR では、すべてのアプリで流す。
 
+`shots.yml` が、同じアプリの `test.json` の `shot` の所を変更の前と後で撮り、違う画面を PR の説明に貼る。手元では `python3 tools/pr_shots.py <比べる元のコミット> <出力先>` で撮れる。
+
 ## まだ決めていないこと
 
 - 古いリリースの掃除
