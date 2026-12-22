@@ -1,5 +1,5 @@
 name: publish
-
+ 
 on:
   push:
     branches: [main]
@@ -9,16 +9,16 @@ on:
         description: カタログが消えたときに、すべて作り直して公開する
         type: boolean
         default: false
-
+ 
 permissions:
   contents: write
   pages: write
   id-token: write
-
+ 
 # 続けて push されたら、実行中のものを終えてから、最新の main で 1 回だけ動かす
 concurrency:
   group: publish
-
+ 
 jobs:
   publish:
     runs-on: ubuntu-24.04
@@ -31,25 +31,32 @@ jobs:
         with:
           ref: main
           submodules: recursive
-
+ 
       # Pages が使えなければ、リリースを作る前にここで止まる
       - uses: actions/configure-pages@v6
         id: pages
-
+ 
       - name: Find changed apps
         id: apps
+        env:
+          CATALOG_KEY: ${{ secrets.CATALOG_KEY }}
         run: python3 tools/catalog.py plan --url "${{ steps.pages.outputs.base_url }}/catalog.json?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ${{ inputs.initial && '--initial' || '' }}
-
+ 
       - name: Set up tools
         if: steps.apps.outputs.changed
         uses: ./.github/actions/tools
-
+ 
       - name: Test changed apps
         if: steps.apps.outputs.changed
         run: python3 tools/catalog.py test ${{ steps.apps.outputs.changed }}
-
+ 
       - run: python3 tools/catalog.py build
-
+ 
+      - name: Sign catalog
+        env:
+          CATALOG_KEY: ${{ secrets.CATALOG_KEY }}
+        run: python3 tools/catalog.py sign
+ 
       # カタログが指す前に .kpkg を置く
       - name: Release packages
         env:
@@ -60,10 +67,11 @@ jobs:
             tag="$(basename "$folder")"
             gh release create "$tag" "$folder"*.kpkg --target "$(git rev-parse HEAD)" --title "$tag" --notes ""
           done
-
+ 
       - uses: actions/upload-pages-artifact@v5
         with:
           path: build/site
-
+ 
       - uses: actions/deploy-pages@v5
         id: deploy
+ 
