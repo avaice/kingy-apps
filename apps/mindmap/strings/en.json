@@ -1,0 +1,17 @@
+{
+  "title": "Mind Map", "untitled": "Untitled", "center": "Central Topic", "count": "Topics: {n}",
+  "file": "File", "edit": "Edit", "view": "View",
+  "new": "New", "open": "Open...", "save": "Save", "saveAs": "Save As...", "export": "Save as Image...", "exit": "Exit",
+  "undo": "Undo", "redo": "Redo", "cut": "Cut", "copy": "Copy", "paste": "Paste", "delete": "Delete",
+  "editText": "Edit Text", "child": "Add Subtopic", "sibling": "Add Topic After", "fold": "Collapse", "moveUp": "Move Up", "moveDown": "Move Down",
+  "find": "Find...", "findNext": "Find Next", "findTitle": "Find", "findText": "Find what:", "notFound": "\"{text}\" was not found",
+  "zoomIn": "Zoom In", "zoomOut": "Zoom Out", "showCenter": "Go to Central Topic", "unfoldAll": "Expand All", "foldAll": "Collapse All",
+  "color": "Color", "noColor": "No Color",
+  "loading": "Loading…", "exporting": "Saving…",
+  "openTitle": "Open", "saveTitle": "Save As", "exportTitle": "Save as Image", "fileName": "File name:", "openButton": "Open", "saveButton": "Save",
+  "ok": "OK", "cancel": "Cancel", "doSave": "Save", "dontSave": "Don't Save",
+  "askSave": "Save changes to \"{name}\"?", "overwrite": "\"{name}\" already exists. Replace it?",
+  "loadFailed": "Could not load", "notMap": "This is not a mind map file", "saveFailed": "Could not save", "hugeImage": "The map is too large for Kingy to open the saved image. Save it anyway?", "copyFailed": "Could not copy",
+  "badName": "This name cannot be used", "noFile": "The file was not found",
+  "userSpace": "User Space", "usbDrive": "USB drive"
+}

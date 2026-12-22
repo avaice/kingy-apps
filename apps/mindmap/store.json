@@ -1,0 +1,8 @@
+{
+  "version": "1.0",
+  "category": "office",
+  "description": {
+    "en": "Branch out your ideas on a map. Opens and saves FreeMind files (.mm).",
+    "ja": "考えを枝分かれの図で広げます。FreeMind 形式（.mm）のファイルを読み書きできます。"
+  }
+}
