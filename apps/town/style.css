@@ -32,8 +32,6 @@ body { font: 12px/16px sans-serif; color: #222222; background: #f2f2f2; cursor: 
 .figure { display: flex; flex: none; align-items: center; height: 22px; padding: 0 8px; white-space: nowrap; border-left: 1px solid #d4d4d4; }
 .figure b { margin-left: 6px; font-weight: 600; }
 .figure b.minus { color: #cf3a2b; }
-/* 狭いときは、メニューとホイールでもできる拡大と、$ で分かる見出しを省く */
-@media (max-width: 810px) { #zoomOut, #zoomIn, .money span { display: none; } }
 .figure small { margin-left: 6px; font-size: 12px; color: #666c78; }
 
 #side { position: absolute; left: 0; top: 50px; bottom: 22px; width: 180px; display: flex; flex-direction: column; border-right: 1px solid #aaaaaa; }
@@ -107,3 +105,6 @@ body { font: 12px/16px sans-serif; color: #222222; background: #f2f2f2; cursor: 
 .mood small { flex: 1; font-size: 12px; color: #666c78; }
 #open-veil .dialog { width: 360px; }
 #open-list { display: block; height: 200px; margin: 12px; }
+
+/* 狭いときは、メニューとホイールでもできる拡大と、$ で分かる見出しを省く */
+@media (max-width: 810px) { #zoomOut, #zoomIn, .money span { display: none; } #status #s-name { max-width: 120px; } }

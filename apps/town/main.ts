@@ -68,7 +68,7 @@ function render(): void {
     row.classList.toggle("off", locked(kind));
     row.lastElementChild!.textContent = priceOf(kind);
   }
-  showInfo();
+  $("s-info").textContent = info();
 }
 
 function priceOf(kind: Tool): string {
@@ -90,8 +90,13 @@ function describe(at: number): string {
   const level = town.level[i];
   if (isLot(k)) {
     parts.push(t("level", { n: level, max: MAX_LEVEL }));
-    if (level > 0) parts.push(k === HOME ? t("living", { n: PEOPLE[level] }) : t("working", { n: workers(k, level) }));
-    if (k === HOME && level > 0) parts.push(t("rated", { n: Math.round(fields.mood.homes[i]) }));
+    if (k === HOME && level > 0) {
+      const rated = t("rated", { n: Math.round(fields.mood.homes[i]) }), why = trouble(town, fields, i);
+      const upset = why === null || why === "unhappy" ? complaints(town, fields, i).slice(0, 2) : [];
+      // 不満があれば、狭くても読めるように、ほかは省く
+      if (upset.length > 0) return [...parts, rated, t("upset", { list: upset.map(part => t(part)).join(t("comma")) })].join("   ");
+      parts.push(t("living", { n: PEOPLE[level] }), rated);
+    } else if (level > 0) parts.push(t("working", { n: workers(k, level) }));
   }
   if (KINDS[k].room > 0) parts.push(t("served", { n: number(fields.served[i]), max: number(KINDS[k].room) }));
   if (k === SUBWAY) parts.push(t("load", { n: number(fields.load[i]), max: number(roomOf(town, i)) }));
@@ -107,10 +112,6 @@ function describe(at: number): string {
     else if (fields.demand[k] <= 0) parts.push(t("noDemand"));
     else if (net.spare < powerFor(k, level + 1)) parts.push(t("noPower"));
   }
-  if (k === HOME && level > 0 && net) {
-    const list = complaints(town, fields, i).map(part => t(part));
-    if (list.length > 0) parts.push(t("upset", { list: list.join(t("comma")) }));
-  }
   return parts.join("   ");
 }
 
@@ -124,11 +125,6 @@ function info(): string {
     if (!drags(made.tool) || town.kind[made.bad[0]] === NONE) return `${name}   ${t("blocked")}`;
   }
   return describe(view.cursor);
-}
-
-// 長くて入らないときは、ツールチップで読める
-function showInfo(): void {
-  $("s-info").textContent = $("s-info").title = info();
 }
 
 let newsTimer = 0;
@@ -228,7 +224,7 @@ function point(cursor: number): void {
   if (cursor === view.cursor) return;
   view.cursor = cursor;
   replan();
-  showInfo();
+  $("s-info").textContent = info();
 }
 
 function changedByHand(): void {
