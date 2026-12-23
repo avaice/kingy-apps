@@ -1,5 +1,5 @@
 // 金魚の泳ぎとえさ。長さは水槽の画素、時間は秒
-import { sprite, SWAY } from "./sprites.ts";
+import { frame, type Rect, sprite, SWAY, tint, WAVES } from "./sprites.ts";
 
 export interface Point { x: number; y: number }
 export interface Room { width: number; top: number; floor: number } // 水面と砂の高さ
@@ -85,6 +85,7 @@ export function step(dt: number, room: Room, stage: number, hungry: boolean, wea
     }
   } else goal.x = clamp(goal.x, low.x, high.x);
 
+  const before = fish.y;
   const [dx, dy] = to ? [to.x - fish.x, to.y - fish.y] : [0, 0];
   const distance = Math.hypot(dx, dy);
   const top = chased ? CHASE : weak ? SLOW : CRUISE;
@@ -96,7 +97,8 @@ export function step(dt: number, room: Room, stage: number, hungry: boolean, wea
     fish.y += dy / distance * move;
   }
   fish.x = clamp(fish.x, low.x, high.x);
-  fish.y = clamp(fish.y, low.y, chased ? room.floor - lip : high.y);
+  // えさを追って下がった所からは、泳いで上がる
+  fish.y = clamp(fish.y, low.y, Math.min(room.floor - lip, chased ? Infinity : Math.max(high.y, before)));
   fish.turn = Math.min(1, fish.turn + dt * 4);
   fish.wave += dt * (weak ? 3 : 5 + fish.speed * 0.3);
 
@@ -114,12 +116,22 @@ export function step(dt: number, room: Room, stage: number, hungry: boolean, wea
   return result;
 }
 
-export function drawFish(c: CanvasRenderingContext2D, stage: number): void {
-  const { width, height, frames } = sprite(stage);
+export function drawFish(c: CanvasRenderingContext2D, stage: number, murk: number): Rect {
+  const { width, height } = sprite(stage);
   const turning = fish.turn < 0.5;
-  const list = frames[fish.right !== turning ? 1 : 0];
-  const image = list[Math.floor(fish.wave) % list.length];
+  const image = frame(stage, Math.floor(fish.wave) % WAVES, fish.right !== turning, murk);
   // 向きを変える間は、横に縮めて振り向いたように見せる
   const wide = Math.max(4, Math.round(width * Math.abs(fish.turn * 2 - 1)));
-  c.drawImage(image, Math.round(fish.x - wide / 2), Math.round(fish.y - height / 2) - SWAY, wide, height + 2 * SWAY);
+  const rect = { x: Math.round(fish.x - wide / 2), y: Math.round(fish.y - height / 2) - SWAY, w: wide, h: height + 2 * SWAY };
+  c.drawImage(image, rect.x, rect.y, rect.w, rect.h);
+  return rect;
+}
+
+export function drawPellets(c: CanvasRenderingContext2D, murk: number): Rect[] {
+  c.fillStyle = tint("#7a3d12", murk);
+  return pellets.map(({ x, y }) => {
+    const rect = { x: Math.round(x) - 1, y: Math.round(y) - 1, w: 2, h: 2 };
+    c.fillRect(rect.x, rect.y, rect.w, rect.h);
+    return rect;
+  });
 }

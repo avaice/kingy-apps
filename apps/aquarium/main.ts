@@ -1,5 +1,5 @@
-import { drawFish, drop, pellets, place, step, type Point } from "./fish.ts";
-import { drawScene, room } from "./scene.ts";
+import { drawFish, drawPellets, drop, place, step, type Point } from "./fish.ts";
+import { drawScene, forget, room } from "./scene.ts";
 import { changeWater, clean, create, dayOf, eat, fullness, hungry, leave, load, save, stage, type Tank, weak } from "./tank.ts";
 
 interface Progress extends HTMLElement { value: number }
@@ -14,6 +14,7 @@ declare const kingy: {
 const PIXEL = 3; // 水槽の 1 画素の大きさ
 const FRAME = 1000 / 15;
 const REFRESH = 60 * 1000;
+const MURKS = 20; // 濁りの段階の数
 const HANDFUL = 3; // ボタンで落とす粒
 
 const { t } = kingy;
@@ -28,7 +29,7 @@ for (const id of ["rename", "change", "feed"]) $(id).textContent = t(id);
 
 // ---- 状態 ----
 let tank: Tank;
-let warned = false; // 保存できないことを知らせた
+let unsaved = false; // 最後の保存に失敗した
 
 function render(): void {
   const now = Date.now();
@@ -40,6 +41,7 @@ function render(): void {
 
 // 同じ水槽を 2 つのウィンドウで開いていても食い違わないように、毎回ファイルから読む
 function refresh(): void {
+  if (unsaved) return; // 手元の状態のほうが新しい
   try {
     tank = load(Date.now()) ?? tank;
   } catch {
@@ -52,8 +54,8 @@ function change(edit: (tank: Tank, now: number) => Tank): void {
   tank = edit(tank, Date.now());
   render();
   const ok = save(tank);
-  if (!ok && !warned) void kingy.dialog({ title: t("title"), text: t("saveFailed"), icon: "warning", buttons: [{ label: t("ok"), value: "" }] });
-  warned = !ok;
+  if (!ok && !unsaved) void kingy.dialog({ title: t("title"), text: t("saveFailed"), icon: "warning", buttons: [{ label: t("ok"), value: "" }] });
+  unsaved = !ok;
 }
 
 // ---- 操作 ----
@@ -92,6 +94,8 @@ function resize(): void {
   if (canvas.width === width && canvas.height === height) return;
   canvas.width = width;
   canvas.height = height;
+  c.imageSmoothingEnabled = false; // 大きさを変えると元に戻る
+  forget();
   canvas.style.width = `${width * PIXEL}px`;
   canvas.style.height = `${height * PIXEL}px`;
 }
@@ -116,16 +120,9 @@ function draw(now: number): void {
   if (eaten > 0) change(eat);
   for (let i = 0; i < melted; i++) change(leave);
 
-  const { width, height } = canvas;
-  drawScene(c, width, height, new Date().getHours(), now / 1000);
-  c.fillStyle = "#7a3d12";
-  for (const { x, y } of pellets) c.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
-  drawFish(c, size);
   murk += Math.max(-dt / 2, Math.min(dt / 2, 1 - clean(tank, time) - murk));
-  if (murk > 0) {
-    c.fillStyle = `rgba(92, 122, 38, ${murk * 0.6})`;
-    c.fillRect(0, 0, width, height);
-  }
+  const seen = Math.round(murk * MURKS) / MURKS;
+  drawScene(c, new Date().getHours(), now / 1000, seen, () => [...drawPellets(c, seen), drawFish(c, size, seen)]);
 }
 
 // ---- 起動 ----

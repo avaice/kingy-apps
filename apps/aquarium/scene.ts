@@ -1,10 +1,12 @@
 // 水槽の背景。長さは水槽の画素
 import type { Room } from "./fish.ts";
-import { surface } from "./sprites.ts";
+import { type Rect, surface, tint, veil } from "./sprites.ts";
 
 const SAND = 16;
 const SWAYS = 12; // 水草がゆれるコマ数
 const BUBBLES = 7;
+const STALKS = [0.08, 0.11, 0.15, 0.84, 0.9, 0.94]; // 水草の位置（幅に対する割合）
+const LEAF = 10; // 茎の位置から葉の先まで、ゆれも含めた幅
 
 interface Colors { water: string[]; surface: string; sand: string; grains: string[]; stone: string[]; plant: string[]; bubble: string }
 const DAY: Colors = {
@@ -70,11 +72,9 @@ function drawBack(width: number, height: number, colors: Colors): HTMLCanvasElem
   return canvas;
 }
 
-function drawPlants(width: number, height: number, colors: Colors, sway: number): HTMLCanvasElement {
-  const [canvas, c] = surface(width, height);
+function drawPlants(c: CanvasRenderingContext2D, width: number, height: number, colors: Colors, sway: number): void {
   const bottom = height - SAND + 3;
-  const stalks = [0.08, 0.11, 0.15, 0.84, 0.9, 0.94];
-  stalks.forEach((at, i) => {
+  STALKS.forEach((at, i) => {
     const tall = Math.round((height - SAND) * (0.35 + noise(i, 7) * 0.3));
     for (let y = 0; y < tall; y++) {
       const x = Math.round(width * at + Math.sin((sway / SWAYS + i * 0.3) * Math.PI * 2 + y * 0.12) * y / tall * 3);
@@ -84,32 +84,65 @@ function drawPlants(width: number, height: number, colors: Colors, sway: number)
       if (y > 3 && y % 5 < 2) c.fillRect(Math.floor(y / 5) % 2 ? x + 2 : x - 3 - y % 5, bottom - y, 3 + y % 5, 1);
     }
   });
-  return canvas;
 }
 
 let key = "";
 let back: HTMLCanvasElement;
-let plants: HTMLCanvasElement[] = [];
 let colors = DAY;
+let murk = -1;
+let sway = -1;
+let images: ImageData[] = []; // 水草のゆれのコマごとの背景
+let dirty: Rect[] = []; // 前のフレームで背景の上に描いた所
 
-export function drawScene(c: CanvasRenderingContext2D, width: number, height: number, hour: number, time: number): void {
+function drawImageData(width: number, height: number): ImageData {
+  const [, c] = surface(width, height);
+  c.drawImage(back, 0, 0);
+  drawPlants(c, width, height, colors, sway);
+  c.fillStyle = veil(murk);
+  c.fillRect(0, 0, width, height);
+  return c.getImageData(0, 0, width, height);
+}
+
+function drawBubbles(c: CanvasRenderingContext2D, width: number, height: number, time: number): Rect[] {
+  c.fillStyle = tint(colors.bubble, murk);
+  const depth = height - SAND - 6;
+  return Array.from({ length: BUBBLES }, (_, i) => {
+    const up = (time * 0.12 + i / BUBBLES) % 1;
+    const size = 1 + Math.floor(up * 3);
+    const rect = { x: Math.round(width * 0.72 + 15 + Math.sin(up * 20 + i) * 2), y: Math.round(2 + depth * (1 - up)), w: size, h: size };
+    c.fillRect(rect.x, rect.y, size, size);
+    return rect;
+  });
+}
+
+// canvas の大きさを変えて中身が消えたときに呼ぶ
+export function forget(): void {
+  key = "";
+}
+
+// 遅いパソコンでも動くように、変わった所だけを描く。items は、背景の上に物を描いてその範囲を返す
+export function drawScene(c: CanvasRenderingContext2D, hour: number, time: number, nextMurk: number, items: () => Rect[]): void {
+  const { width, height } = c.canvas;
   const night = hour < 6 || hour >= 18;
   const now = `${width} ${height} ${night}`;
+  const nextSway = Math.floor(time * 3) % SWAYS;
+  const whole = { x: 0, y: 0, w: width, h: height };
   if (now !== key) {
     key = now;
     colors = night ? NIGHT : DAY;
     back = drawBack(width, height, colors);
-    plants = [];
+    murk = -1;
   }
-  const sway = Math.floor(time * 3) % SWAYS;
-  c.drawImage(back, 0, 0);
-  c.drawImage(plants[sway] ??= drawPlants(width, height, colors, sway), 0, 0);
-
-  c.fillStyle = colors.bubble;
-  const depth = height - SAND - 6;
-  for (let i = 0; i < BUBBLES; i++) {
-    const up = (time * 0.12 + i / BUBBLES) % 1;
-    const size = 1 + Math.floor(up * 3);
-    c.fillRect(Math.round(width * 0.72 + 15 + Math.sin(up * 20 + i) * 2), Math.round(2 + depth * (1 - up)), size, size);
+  if (nextMurk !== murk) {
+    murk = nextMurk;
+    images = [];
+    dirty = [whole];
+  } else if (nextSway !== sway) {
+    const left = Math.ceil(width * STALKS[2]) + LEAF, right = Math.floor(width * STALKS[3]) - LEAF;
+    dirty.push({ x: 0, y: 0, w: left, h: height }, { x: right, y: 0, w: width - right, h: height });
   }
+  sway = nextSway;
+  const image = images[sway] ??= drawImageData(width, height);
+  for (const { x, y, w, h } of dirty) c.putImageData(image, 0, 0, x, y, w, h);
+  dirty = [...drawBubbles(c, width, height, time), ...items()];
 }

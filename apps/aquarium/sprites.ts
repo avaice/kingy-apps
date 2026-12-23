@@ -80,9 +80,13 @@ const SHAPES = [
 ];
 const COLORS: Record<string, string> = { k: "#000000", g: "#555555", r: "#ff5555" };
 const MOUTH = [10, 13, 20]; // 口の行
-const WAVES = 8; // 泳ぐ動きのコマ数
+const MURK = [92, 122, 38]; // 濁りの色
+const THICK = 0.6; // 汚れきった水の濁りの濃さ
 
-export interface Sprite { width: number; height: number; mouth: number; frames: HTMLCanvasElement[][] }
+export const WAVES = 8; // 泳ぐ動きのコマ数
+export const SWAY = 2; // 尾が上下に動く幅。コマの上下にこの余白がある
+
+export interface Rect { x: number; y: number; w: number; h: number }
 
 export function surface(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement("canvas");
@@ -91,32 +95,45 @@ export function surface(width: number, height: number): [HTMLCanvasElement, Canv
   return [canvas, canvas.getContext("2d") as CanvasRenderingContext2D];
 }
 
+// murk だけ濁った水を通して見た色
+export const veil = (murk: number): string => `rgba(${MURK.join(", ")}, ${murk * THICK})`;
+export function tint(color: string, murk: number): string {
+  const mixed = MURK.map((m, i) => {
+    const own = parseInt(color.slice(1 + i * 2, 3 + i * 2), 16);
+    return Math.round(own + (m - own) * murk * THICK);
+  });
+  return `rgb(${mixed.join(", ")})`;
+}
+
+export function sprite(stage: number): { width: number; height: number; mouth: number } {
+  return { width: SHAPES[stage][0].length, height: SHAPES[stage].length, mouth: MOUTH[stage] };
+}
+
 // 尾に近い列ほど大きく上下にずらす
-function frame(shape: string[], wave: number, right: boolean): HTMLCanvasElement {
-  const width = shape[0].length;
-  const [canvas, c] = surface(width, shape.length + 2 * SWAY);
+function drawFrame(stage: number, wave: number, right: boolean, murk: number): HTMLCanvasElement {
+  const { width, height } = sprite(stage);
+  const [canvas, c] = surface(width, height + 2 * SWAY);
+  const colors = Object.fromEntries(Object.entries(COLORS).map(([key, color]) => [key, tint(color, murk)]));
   for (let x = 0; x < width; x++) {
     const far = x / width;
     const dy = SWAY + Math.round(Math.sin((wave / WAVES - far * 0.6) * Math.PI * 2) * far * far * SWAY);
-    shape.forEach((row, y) => {
+    SHAPES[stage].forEach((row, y) => {
       if (row[x] === ".") return;
-      c.fillStyle = COLORS[row[x]];
+      c.fillStyle = colors[row[x]];
       c.fillRect(right ? width - 1 - x : x, y + dy, 1, 1);
     });
   }
   return canvas;
 }
 
-export const SWAY = 2;
-const made: Sprite[] = [];
+let look = ""; // 作ってあるコマの大きさと濁り
+let frames: HTMLCanvasElement[] = [];
 
-// frames は [左向き, 右向き] のコマ。上下に SWAY の余白がある
-export function sprite(stage: number): Sprite {
-  const shape = SHAPES[stage];
-  return made[stage] ??= {
-    width: shape[0].length,
-    height: shape.length,
-    mouth: MOUTH[stage],
-    frames: [false, true].map(right => Array.from({ length: WAVES }, (_, wave) => frame(shape, wave, right))),
-  };
+export function frame(stage: number, wave: number, right: boolean, murk: number): HTMLCanvasElement {
+  const now = `${stage} ${murk}`;
+  if (now !== look) {
+    look = now;
+    frames = [];
+  }
+  return frames[wave + (right ? WAVES : 0)] ??= drawFrame(stage, wave, right, murk);
 }
