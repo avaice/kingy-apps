@@ -32,7 +32,7 @@ export function localName(name: string, n = 1): string {
   const whole = clean(name);
   if (whole.length <= NAME_MAX && n === 1) return whole;
   const dot = whole.lastIndexOf(".");
-  const end = (n > 1 ? ` ${n}` : "") + (dot > 0 && whole.length - dot <= NAME_MAX / 2 ? whole.slice(dot) : "");
+  const end = (n > 1 ? ` ${n}` : "") + (dot > 0 && whole.length - dot <= 16 ? whole.slice(dot) : "");
   let base = "";
   for (const c of dot > 0 && end.includes(".") ? whole.slice(0, dot) : whole) {
     if (base.length + c.length + end.length > NAME_MAX) break;

@@ -172,6 +172,7 @@ async function connect(): Promise<void> {
         await message(errorText(e));
         chosen = await chooseServer();
         if (chosen === null) return;
+        plain = false;
       }
     }
   }
@@ -217,6 +218,7 @@ async function run(start: (transfer: Transfer) => Promise<Result>): Promise<void
     renderJob();
     try {
       result = await start(now);
+      if (result.error !== null) throw result.error;
     } finally {
       clearInterval(timer);
       if (transfer === now) transfer = null;
@@ -227,7 +229,7 @@ async function run(start: (transfer: Transfer) => Promise<Result>): Promise<void
   }));
   const done = result as Result | null;
   if (!done) return;
-  await report("someFailed", done.failed.map(({ name, error }) => `${short(name)}: ${t(error.message)} ${error.detail.slice(0, 60)}`));
+  await report("someFailed", done.failed.filter(({ error }) => error !== done.error).map(({ name, error }) => `${short(name)}: ${t(error.message)} ${error.detail.slice(0, 60)}`));
   await report("broken", done.broken.map(short));
   await report("renamed", done.renamed.map(({ from, to }) => `${short(from)} → ${short(to)}`));
 }
@@ -457,7 +459,10 @@ function renderBar(): void {
 }
 
 document.addEventListener("keydown", (e: KeyboardEvent) => {
-  if (choosing() && e.key === "Escape") cancel();
+  if (choosing() && busy.count === 1 && e.key === "Escape") {
+    e.preventDefault();
+    return cancel();
+  }
   if (busy.count > 0) return;
   if (menuKey(e.key)) return e.preventDefault();
   if ((e.target as HTMLElement).tagName === "K-FIELD") return;

@@ -22,7 +22,7 @@ export interface Result {
   failed: { name: string; error: FtpError }[];
   renamed: { from: string; to: string }[]; // 使えない名前だったので、変えて保存したもの
   broken: string[]; // 上書きの途中で終わった、サーバーのファイル
-  stopped: boolean;
+  error: unknown; // 途中で続けられなくなった理由（なければ null）
 }
 
 export const joinRemote = (dir: string, name: string): string => (dir.endsWith("/") ? dir + name : `${dir}/${name}`);
@@ -46,7 +46,7 @@ export class Transfer {
   #agreed: Task | null = null; // 上書きしてよいと言われたもの。やり直すときに、もう一度聞かない
   #stopped = false;
   #broken = new Set<string>();
-  #result: Result = { failed: [], renamed: [], broken: [], stopped: false };
+  #result: Result = { failed: [], renamed: [], broken: [], error: null };
 
   // confirm は、同じ名前のファイルがあるときに聞く
   constructor(session: Session, confirm: (name: string) => Promise<Choice>) {
@@ -68,13 +68,12 @@ export class Transfer {
     this.#result.failed.push({ name, error: e });
   }
 
-  // work が中止されたら、そこまでの結果を返す
+  // 途中で終わっても、そこまでの結果を返す
   async #finish(work: () => Promise<void>): Promise<Result> {
     try {
       await work();
     } catch (e) {
-      if (!this.#stopped) throw e;
-      this.#result.stopped = true;
+      if (!this.#stopped) this.#result.error = e;
     }
     this.#result.broken = [...this.#broken];
     return this.#result;
