@@ -128,5 +128,6 @@
   "strike": "地域の格差への抗議で、ストライキが起きました",
   "strikeLost": "税金（会社）が 1 か月分減りました（-{cost}）",
   "gapEffect": "地域の差 {n}",
-  "taxEffect": "税率 {n}"
+  "taxEffect": "税率 {n}",
+  "served": "範囲の住民 {n}/{max}"
 }

@@ -51,9 +51,9 @@
   "date": "Year {y}, Month {m}",
   "needPeople": "Pop. {n}",
   "level": "Level {n}/{max}",
-  "living": "Population {n}",
+  "living": "Pop. {n}",
   "working": "Workers {n}",
-  "need": "Next level needs: {list}",
+  "need": "Needs: {list}",
   "comma": ", ",
   "noRoad": "Too far from a road (up to {n} tiles)",
   "noPower": "Not enough power",
@@ -119,7 +119,7 @@
   "bestArea": "Best areas",
   "worstArea": "Worst areas",
   "upsetPeople": "Unhappy {n}",
-  "upset": "Unhappy with: {list}",
+  "upset": "Upset: {list}",
   "rated": "Rating {n}",
   "load": "Traffic {n}/{max}",
   "crowded": "Congested",
@@ -128,5 +128,6 @@
   "strike": "Workers went on strike over inequality",
   "strikeLost": "Lost one month of business tax (-{cost})",
   "gapEffect": "Inequality {n}",
-  "taxEffect": "Taxes {n}"
+  "taxEffect": "Taxes {n}",
+  "served": "Residents served {n}/{max}"
 }

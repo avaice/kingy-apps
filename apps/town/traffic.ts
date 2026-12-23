@@ -7,6 +7,7 @@ const ROOM: Record<number, number> = { [ROAD]: 150, [AVENUE]: 600, [SUBWAY]: 600
 const PACE: Record<number, number> = { [ROAD]: 1, [AVENUE]: 0.6, [SUBWAY]: 1 };
 const RIDE = 3; // 地下鉄に乗る、または降りるのにかかる時間。駅どうしの遠さでは変わらない
 const WALK = 1.3; // 歩いて 1 マス進む時間
+export const FAR_JOB = 40; // これより遠い仕事と、行けない仕事は、同じだけ嫌われる
 const TURNS = [FACTORY, SHOP, FACTORY, SHOP, FACTORY, SHOP]; // 住民を分けて送り出す順と行き先。後の人ほど、混んだ道と埋まった仕事を避ける
 
 export const crowd = (town: Town, f: Fields, i: number): number => f.load[i] / ROOM[town.kind[i]];
@@ -58,27 +59,32 @@ class Queue {
 
 // 仕事のある所から逆にたどって、どの家からもいちばん早く着く道を求める
 export function commute(town: Town, f: Fields): void {
-  const { size, kind, level, origin } = town, n = kind.length, hub = n; // hub は地下鉄の路線
+  const { size, kind, level } = town, n = kind.length, hub = n; // hub は地下鉄の路線。駅は、降りる側をマスの番号、乗る側を hub より後の番号で表す
   f.load.fill(0);
   f.time.fill(0);
   const homes: number[] = [], left: Record<number, Map<number, number>> = { [SHOP]: new Map(), [FACTORY]: new Map() }; // 道路のマスごとの、空いている仕事
-  const near = new Map<number, [to: number, time: number][]>(); // 歩いて行き来できる、駅と道路
+  const near = new Map<number, [to: number, time: number][]>(); // 道路のマスからは歩いて来る人が降りた駅、駅の乗る側からは歩いて来られる道路
   const stations: number[] = [];
+  for (let i = 0; i < n; i++) if (kind[i] === SUBWAY && f.door[i] >= 0 && f.powered[i]) stations.push(i);
+  const gate = (at: number): number => hub + 1 + at, nodes = gate(stations.length);
   for (let i = 0; i < n; i++) {
     const k = kind[i], door = f.door[i];
     if (k === HOME) homes.push(i);
     else if ((k === SHOP || k === FACTORY) && door >= 0 && level[i] > 0) {
       left[k].set(door, (left[k].get(door) ?? 0) + workers(k, level[i]));
-    } else if (k === SUBWAY && origin[i] === i && f.powered[i]) {
-      stations.push(i);
+    }
+  }
+  // 駅が 1 つでは、どこへも行けない
+  if (stations.length > 1) {
+    stations.forEach((i, at) => {
       const roads: [number, number][] = [];
       within(size, i, 1, KINDS[SUBWAY].radius, (t, d) => {
         if (!isRoad(kind[t])) return;
         roads.push([t, d * WALK]);
         near.set(t, [...near.get(t) ?? [], [i, d * WALK]]);
       });
-      near.set(i, roads);
-    }
+      near.set(gate(at), roads);
+    });
   }
   const paths = new Map<number, number[]>();
   const roadsBy = (i: number): number[] => {
@@ -86,7 +92,7 @@ export function commute(town: Town, f: Fields): void {
     if (!found) paths.set(i, found = neighbors(size, i).filter(t => isRoad(kind[t])));
     return found;
   };
-  const cost = new Float32Array(n), time = new Float32Array(n + 1), flow = new Float32Array(n + 1), via = new Int32Array(n + 1), done = new Uint8Array(n + 1);
+  const cost = new Float32Array(n), time = new Float32Array(nodes), flow = new Float32Array(nodes), via = new Int32Array(nodes), done = new Uint8Array(nodes);
   const all = f.jobs[SHOP] + f.jobs[FACTORY];
   let sent = 0;
   for (const k of TURNS) {
@@ -111,21 +117,24 @@ export function commute(town: Town, f: Fields): void {
       done[i] = 1;
       order.push(i);
       if (i === hub) {
-        for (const s of stations) reach(s, hub, at + RIDE * cost[s]);
+        stations.forEach((s, k) => reach(gate(k), hub, at + RIDE * cost[s]));
         continue;
       }
-      if (kind[i] === SUBWAY) reach(hub, i, at + RIDE * cost[i]);
-      else for (const t of roadsBy(i)) reach(t, i, at + cost[t]);
+      if (i < n && kind[i] === SUBWAY) {
+        reach(hub, i, at + RIDE * cost[i]);
+        continue;
+      }
+      if (i < n) for (const t of roadsBy(i)) reach(t, i, at + cost[t]);
       const walks = near.get(i);
       if (walks) for (const [t, d] of walks) reach(t, i, at + d);
     }
     for (const i of homes) {
       const door = f.door[i];
-      f.time[i] += (door < 0 ? Infinity : time[door]) * share;
+      f.time[i] += (door < 0 ? FAR_JOB : Math.min(FAR_JOB, time[door])) * share;
       if (door >= 0 && done[door]) flow[door] += PEOPLE[level[i]] / 2 * share;
     }
     for (const i of order.reverse()) {
-      if (i !== hub) f.load[i] += flow[i];
+      if (i !== hub) f.load[i < n ? i : stations[i - gate(0)]] += flow[i];
       if (via[i] >= 0) flow[via[i]] += flow[i];
       else left[k].set(i, (left[k].get(i) as number) - flow[i]);
     }

@@ -36,7 +36,7 @@ export const KINDS: readonly Kind[] = [
   kind("wheel", 10000, 80, { size: 2, use: 20, radius: 8, cover: BIT_PARK, rank: 3 }),
   kind("tower", 30000, 150, { size: 2, use: 40, radius: 12, cover: BIT_PARK, rank: 4 }),
   kind("avenue", 40, 2, { rank: 1 }),
-  kind("subway", 2500, 150, { use: 10, rank: 3, radius: 5 }),
+  kind("subway", 2500, 100, { use: 10, rank: 3, radius: 5 }),
 ];
 export const BRIDGE_COST: Record<number, number> = { [ROAD]: 60, [AVENUE]: 200 };
 export const TREE_COST = 5;

@@ -68,7 +68,7 @@ function render(): void {
     row.classList.toggle("off", locked(kind));
     row.lastElementChild!.textContent = priceOf(kind);
   }
-  $("s-info").textContent = info();
+  showInfo();
 }
 
 function priceOf(kind: Tool): string {
@@ -93,6 +93,7 @@ function describe(at: number): string {
     if (level > 0) parts.push(k === HOME ? t("living", { n: PEOPLE[level] }) : t("working", { n: workers(k, level) }));
     if (k === HOME && level > 0) parts.push(t("rated", { n: Math.round(fields.mood.homes[i]) }));
   }
+  if (KINDS[k].room > 0) parts.push(t("served", { n: number(fields.served[i]), max: number(KINDS[k].room) }));
   if (k === SUBWAY) parts.push(t("load", { n: number(fields.load[i]), max: number(roomOf(town, i)) }));
   const why = trouble(town, fields, i);
   const net = fields.nets[fields.net[i]];
@@ -123,6 +124,11 @@ function info(): string {
     if (!drags(made.tool) || town.kind[made.bad[0]] === NONE) return `${name}   ${t("blocked")}`;
   }
   return describe(view.cursor);
+}
+
+// 長くて入らないときは、ツールチップで読める
+function showInfo(): void {
+  $("s-info").textContent = $("s-info").title = info();
 }
 
 let newsTimer = 0;
@@ -222,7 +228,7 @@ function point(cursor: number): void {
   if (cursor === view.cursor) return;
   view.cursor = cursor;
   replan();
-  $("s-info").textContent = info();
+  showInfo();
 }
 
 function changedByHand(): void {
@@ -382,8 +388,7 @@ function openBudget(): void {
   renderBudget();
   openDialog("budget", () => {
     town.tax = Number(slider.value);
-    refresh(town, fields);
-    render();
+    changedByHand();
   });
   slider.focus();
 }

@@ -3,7 +3,7 @@ import {
   BIT_FIRE, BIT_HOSPITAL, BIT_PARK, BIT_SCHOOL, COAL, FACTORY, FIRE, footprint, HOME, isLot, isRoad, KINDS, MAX_LEVEL, neighbors, NONE, random, RANKS, SHOP, STEPS, TOWER,
   type Town, TREE, WATER, WHEEL,
 } from "./town.ts";
-import { FAIR, type Mood, rate } from "./mood.ts";
+import { FAIR, type Mood, rate as rateTown } from "./mood.ts";
 import { commute, crowd } from "./traffic.ts";
 
 // レベルごとの、住む人と働く人、使う電気、公害
@@ -46,8 +46,9 @@ export class Fields {
   school: Float32Array; // 学校と病院が足りている割合。1 以上なら足りている
   hospital: Float32Array;
   load: Float32Array; // 道路と駅を通る人
-  time: Float32Array; // 住宅から仕事までの遠さ。仕事がなければ Infinity
-  mood: Mood = { approval: FAIR, rating: FAIR, high: 0, low: 0, gap: 0, gapLoss: 0, taxLoss: 0, best: -1, worst: -1, parts: [], voices: [], homes: new Float32Array(0) };
+  time: Float32Array; // 住宅から仕事までの遠さ
+  served: Float32Array; // 学校と病院の範囲に住む人
+  mood: Mood = { approval: FAIR, rating: FAIR, high: 0, low: 0, gap: 0, gapLoss: 0, taxLoss: 0, best: -1, worst: -1, parts: [], voices: [], homes: new Float32Array(0), score: () => ({ commute: 0, shopping: 0, nature: 0, education: 0, health: 0, safety: 0 }) };
   people = 0;
   jobs: Record<number, number> = { [SHOP]: 0, [FACTORY]: 0 };
   sights = 0; // 観覧車とタワーが呼ぶ客
@@ -63,6 +64,7 @@ export class Fields {
     this.hospital = new Float32Array(n);
     this.load = new Float32Array(n);
     this.time = new Float32Array(n);
+    this.served = new Float32Array(n);
   }
 }
 
@@ -152,6 +154,7 @@ function spread(town: Town, f: Fields): void {
   const { size, kind, level, origin, terrain } = town;
   f.cover.fill(0);
   f.smoke.fill(0);
+  f.served.fill(0);
   f.school.fill(0);
   f.hospital.fill(0);
   const smoke = (at: number, n: number, amount: number, radius: number): void =>
@@ -174,6 +177,7 @@ function spread(town: Town, f: Fields): void {
         if (kind[t] === HOME) people += PEOPLE[level[t]];
       });
       if (room === 0) continue;
+      f.served[i] = people;
       const share = room / Math.max(room / 2, people), field = cover === BIT_SCHOOL ? f.school : f.hospital;
       within(size, i, n, radius, t => { field[t] += share; });
     }
@@ -212,12 +216,12 @@ export function refresh(town: Town, f: Fields): void {
   spread(town, f);
   count(town, f);
   commute(town, f);
-  f.mood = rate(town, f);
+  f.mood = rateTown(town, f);
   want(town, f);
 }
 
-const UNHAPPY = 30, JAM = 1.3; // 不満の印を出す評価と、店や工場の前の道路が混んでいるとみる割合
-const HAPPY = [0, 0, 45, 65], SLACK = 10; // 住宅が各レベルになれる評価。いまのレベルは、少し下がっても保つ
+const UNHAPPY = 30, JAM = 1; // 不満の印を出す評価と、店や工場の前の道路が混んでいるとみる割合
+const HAPPY = [0, 0, 50, 70], SLACK = 10; // 住宅が各レベルになれる評価。いまのレベルは、少し下がっても保つ
 export const jammed = (town: Town, f: Fields, i: number): boolean => f.door[i] >= 0 && crowd(town, f, f.door[i]) > JAM;
 
 // いまの環境でなれる、いちばん上のレベル
@@ -289,8 +293,8 @@ function live(town: Town, f: Fields, i: number): boolean {
 }
 
 export function budget(town: Town, f: Fields, tax = town.tax): Budget {
-  const rate = tax * TAX_PER_HEAD;
-  const b = { homes: f.people * rate * (0.3 + f.mood.rating / 100), // 評価の高い地域ほど、税金が多く入る
+  const rate = tax * TAX_PER_HEAD, rating = tax === town.tax ? f.mood.rating : rateTown({ ...town, tax }, f).rating;
+  const b = { homes: f.people * rate * (0.3 + rating / 100), // 評価の高い地域ほど、税金が多く入る
     jobs: (f.jobs[SHOP] + f.jobs[FACTORY]) * rate, roads: 0, power: 0, facilities: 0, total: 0 };
   for (let i = 0; i < town.kind.length; i++) {
     const k = town.kind[i];

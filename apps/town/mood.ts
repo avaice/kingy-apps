@@ -1,15 +1,16 @@
 // 市民の評価と、地域の差
 import { type Fields, PEOPLE, workers } from "./sim.ts";
+import { FAR_JOB } from "./traffic.ts";
 import { BIT_FIRE, BIT_PARK, FIRE, HOME, HOSPITAL, KINDS, SCHOOL, SHOP, type Town } from "./town.ts";
 
 const PARTS = ["commute", "shopping", "nature", "education", "health", "safety"] as const;
 export type Part = typeof PARTS[number];
-const WEIGHTS: Record<Part, number> = { commute: 28, shopping: 12, nature: 16, education: 18, health: 16, safety: 10 };
+const WEIGHTS: Record<Part, number> = { commute: 36, shopping: 12, nature: 16, education: 18, health: 16, safety: 10 };
 // 建てられるようになるまでは、求められない
 const RANK: Partial<Record<Part, number>> = { education: KINDS[SCHOOL].rank, health: KINDS[HOSPITAL].rank, safety: KINDS[FIRE].rank };
-export const FAIR = 60; // これより高い支持率の街には、人が集まる
+export const FAIR = 65; // これより高い支持率の街には、人が集まる
 const TAX_HATE = 3; // 税率が 9% から 1% 上がるごとに下がる評価
-const NEAR_JOB = 14, FAR_JOB = 50; // 仕事までの遠さ。これより近ければ満点、遠ければ 0
+const NEAR_JOB = 12; // 仕事までの遠さ。これより近ければ満点で、FAR_JOB なら 0
 const SHOP_REACH = 6, SHOPS_WANTED = 0.12; // 買い物に行くマス数と、近くの住民 1 人あたりに要る店員
 const CLEAN = 6, DIRTY = 35;
 const BLOCK = 8; // 1 つの地域の、1 辺のマス数
@@ -31,6 +32,7 @@ export interface Mood {
   parts: { part: Part; score: number }[]; // 0〜1
   voices: Voice[];
   homes: Float32Array; // マスごとの評価
+  score: (i: number) => Score; // 家ごとの点
 }
 
 const clamp = (v: number): number => Math.max(0, Math.min(1, v));
@@ -83,7 +85,7 @@ function total(town: Town, parts: Part[], score: Score): number {
 
 // 1 軒の、点の低い順の不満
 export function complaints(town: Town, f: Fields, i: number): Part[] {
-  const score = judge(town, f)(i);
+  const score = f.mood.score(i);
   return expected(town).filter(part => score[part] < 0.5).sort((a, b) => score[a] - score[b]);
 }
 
@@ -125,7 +127,7 @@ export function rate(town: Town, f: Fields): Mood {
   const gap = high - low, gapLoss = Math.max(0, gap - GAP_FREE) * 0.5;
   return {
     approval: Math.max(0, rating - gapLoss),
-    rating, high, low, gap, gapLoss, taxLoss: (town.tax - 9) * TAX_HATE, homes,
+    rating, high, low, gap, gapLoss, taxLoss: (town.tax - 9) * TAX_HATE, homes, score: look,
     best: some ? ranked[ranked.length - 1].home : -1,
     worst: some ? ranked[0].home : -1,
     parts: parts.map((part, p) => ({ part, score: people > 0 ? sumsOf[p] / people : 0 })),
