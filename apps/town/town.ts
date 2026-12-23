@@ -1,6 +1,6 @@
 // 街の状態と、ファイルの読み書き
 export const GRASS = 0, WATER = 1, TREE = 2;
-export const NONE = 0, ROAD = 1, HOME = 2, SHOP = 3, FACTORY = 4, COAL = 5, SOLAR = 6, PARK = 7, SCHOOL = 8, HOSPITAL = 9, FIRE = 10, WHEEL = 11, TOWER = 12;
+export const NONE = 0, ROAD = 1, HOME = 2, SHOP = 3, FACTORY = 4, COAL = 5, SOLAR = 6, PARK = 7, SCHOOL = 8, HOSPITAL = 9, FIRE = 10, WHEEL = 11, TOWER = 12, AVENUE = 13, SUBWAY = 14;
 
 // 届いている施設（Fields.cover のビット）
 export const BIT_PARK = 1, BIT_SCHOOL = 2, BIT_HOSPITAL = 4, BIT_FIRE = 8;
@@ -13,12 +13,13 @@ export interface Kind {
   rank: number; // 建てられるようになる街の規模
   use: number; // 使う電気
   supply: number; // 作る電気
-  radius: number; // 届く範囲
+  radius: number; // 届く範囲。地下鉄の駅なら、歩いて来る範囲
   cover: number; // 届けるもの
+  room: number; // 受け持てる人数。0 なら限りがない
 }
 
 const kind = (id: string, cost: number, upkeep: number, more: Partial<Kind> = {}): Kind =>
-  ({ id, size: 1, cost, upkeep, rank: 0, use: 0, supply: 0, radius: 0, cover: 0, ...more });
+  ({ id, size: 1, cost, upkeep, rank: 0, use: 0, supply: 0, radius: 0, cover: 0, room: 0, ...more });
 
 export const KINDS: readonly Kind[] = [
   kind("none", 0, 0),
@@ -29,14 +30,18 @@ export const KINDS: readonly Kind[] = [
   kind("coal", 3000, 50, { size: 2, supply: 400 }),
   kind("solar", 6000, 40, { size: 2, supply: 250, rank: 3 }),
   kind("park", 100, 3, { radius: 4, cover: BIT_PARK }),
-  kind("school", 1500, 40, { size: 2, use: 6, radius: 9, cover: BIT_SCHOOL, rank: 1 }),
-  kind("hospital", 3000, 70, { size: 2, use: 12, radius: 11, cover: BIT_HOSPITAL, rank: 2 }),
-  kind("fire", 1000, 30, { use: 4, radius: 10, cover: BIT_FIRE, rank: 2 }),
+  kind("school", 1500, 60, { size: 2, use: 6, radius: 9, cover: BIT_SCHOOL, rank: 1, room: 700 }),
+  kind("hospital", 3000, 130, { size: 2, use: 12, radius: 11, cover: BIT_HOSPITAL, rank: 2, room: 1300 }),
+  kind("fire", 1000, 40, { use: 4, radius: 10, cover: BIT_FIRE, rank: 2 }),
   kind("wheel", 10000, 80, { size: 2, use: 20, radius: 8, cover: BIT_PARK, rank: 3 }),
   kind("tower", 30000, 150, { size: 2, use: 40, radius: 12, cover: BIT_PARK, rank: 4 }),
+  kind("avenue", 40, 2, { rank: 1 }),
+  kind("subway", 2500, 150, { use: 10, rank: 3, radius: 5 }),
 ];
-export const BRIDGE_COST = 60, TREE_COST = 5;
+export const BRIDGE_COST: Record<number, number> = { [ROAD]: 60, [AVENUE]: 200 };
+export const TREE_COST = 5;
 
+export const isRoad = (k: number): boolean => k === ROAD || k === AVENUE;
 export const isLot = (k: number): boolean => k === HOME || k === SHOP || k === FACTORY;
 export const MAX_LEVEL = 3;
 
@@ -142,12 +147,13 @@ export function neighbors(size: number, i: number): number[] {
 // 地図は 1 マス 1 文字。人が読めて、直せる
 const LAND = ".~^"; // 草、水、木
 const LOTS: Record<number, string> = { [HOME]: "0123", [SHOP]: "4567", [FACTORY]: "89AB" };
-const BUILDINGS: Record<number, string> = { [COAL]: "C", [SOLAR]: "S", [PARK]: "p", [SCHOOL]: "E", [HOSPITAL]: "H", [FIRE]: "F", [WHEEL]: "W", [TOWER]: "T" };
+const BUILDINGS: Record<number, string> = { [COAL]: "C", [SOLAR]: "S", [PARK]: "p", [SCHOOL]: "E", [HOSPITAL]: "H", [FIRE]: "F", [WHEEL]: "W", [TOWER]: "T", [SUBWAY]: "U" };
+const ROADS: Record<number, string> = { [ROAD]: "=#", [AVENUE]: "+%" }; // 陸、橋
 const REST = "_"; // 大きな建物の、奥以外のマス
 
 const CODES = new Map<string, [terrain: number, kind: number, level: number]>([
   ...Array.from(LAND).map((c, t): [string, [number, number, number]] => [c, [t, NONE, 0]]),
-  ["=", [GRASS, ROAD, 0]], ["#", [WATER, ROAD, 0]],
+  ...Object.entries(ROADS).flatMap(([k, codes]) => [GRASS, WATER].map((terrain, i): [string, [number, number, number]] => [codes[i], [terrain, Number(k), 0]])),
   ...Object.entries(LOTS).flatMap(([k, codes]) => Array.from(codes).map((c, level): [string, [number, number, number]] => [c, [GRASS, Number(k), level]])),
   ...Object.entries(BUILDINGS).map(([k, c]): [string, [number, number, number]] => [c, [GRASS, Number(k), 0]]),
 ]);
@@ -155,7 +161,7 @@ const CODES = new Map<string, [terrain: number, kind: number, level: number]>([
 function code(town: Town, i: number): string {
   const k = town.kind[i];
   if (k === NONE) return LAND[town.terrain[i]];
-  if (k === ROAD) return town.terrain[i] === WATER ? "#" : "=";
+  if (isRoad(k)) return ROADS[k][town.terrain[i] === WATER ? 1 : 0];
   if (town.origin[i] !== i) return REST;
   return isLot(k) ? LOTS[k][town.level[i]] : BUILDINGS[k];
 }

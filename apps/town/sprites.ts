@@ -1,5 +1,5 @@
 // マスと建物の絵。斜め上から見た形で、1 マスは 64×32（拡大率 1 のとき）
-import { COAL, FACTORY, FIRE, HOME, HOSPITAL, KINDS, PARK, SCHOOL, SHOP, SOLAR, TOWER, WHEEL } from "./town.ts";
+import { COAL, FACTORY, FIRE, HOME, HOSPITAL, KINDS, PARK, SCHOOL, SHOP, SOLAR, SUBWAY, TOWER, WHEEL } from "./town.ts";
 
 export const HALF_W = 32, HALF_H = 16;
 export const TALLEST = 150; // いちばん高い建物の、地面からの高さ
@@ -160,14 +160,14 @@ function ground(p: Pen, color: string): void {
   p.floor(color, -0.02, -0.02, 1.02, 1.02);
 }
 
-function road(p: Pen, links: number, bridge: boolean): void {
+function road(p: Pen, links: number, bridge: boolean, wide: boolean): void {
   if (bridge) {
     ground(p, "#6fb1dc");
     p.left("#8b8f94", 0, 1, 1, -5, 0);
     p.right("#74787d", 1, 0, 1, -5, 0);
   }
   ground(p, "#c9c8c2");
-  const a = 0.12, b = 0.88, tar = "#6b7078";
+  const [a, b] = wide ? [0.04, 0.96] : [0.12, 0.88], tar = wide ? "#5a5f67" : "#6b7078";
   p.floor(tar, a, a, b, b);
   // links は、奥右・右・手前・奥左の順のビット（neighbors と同じ並び）
   if (links & 1) p.floor(tar, a, -0.02, b, a + 0.02);
@@ -175,7 +175,12 @@ function road(p: Pen, links: number, bridge: boolean): void {
   if (links & 4) p.floor(tar, a, b - 0.02, b, 1.02);
   if (links & 8) p.floor(tar, -0.02, a, a + 0.02, b);
   const across = (links & 5) === 0, along = (links & 10) === 0;
-  for (const t of [0.12, 0.62]) {
+  if (wide) {
+    if (across !== along) {
+      for (const t of [0.46, 0.51]) p.floor("#f0c24a", ...(across ? [0, t, 1, t + 0.03] : [t, 0, t + 0.03, 1]) as [number, number, number, number]);
+      for (const s of [0.24, 0.73]) for (const t of [0.12, 0.62]) p.floor("#e8e6da", ...(across ? [t, s, t + 0.26, s + 0.03] : [s, t, s + 0.03, t + 0.26]) as [number, number, number, number]);
+    }
+  } else for (const t of [0.12, 0.62]) {
     if (across) p.floor("#e8e6da", t, 0.475, t + 0.26, 0.525);
     else if (along) p.floor("#e8e6da", 0.475, t, 0.525, t + 0.26);
   }
@@ -381,6 +386,23 @@ const DRAW: Record<number, (p: Pen) => void> = {
     for (const h of [4, 8]) p.line("#b9c0c4", 0.8, [0.53, 0.76, h], [0.83, 0.76, h]);
     p.left("#f3f0ea", 0.1, 0.88, 0.76, 15, 18);
   },
+  [SUBWAY](p) {
+    lot(p, PAVE);
+    p.floor("#4b525a", 0.2, 0.3, 0.8, 0.72); // 地下への階段
+    for (const u of [0.3, 0.4, 0.5, 0.6]) p.line("#8d959d", 1, [u, 0.32, 0], [u, 0.7, 0]);
+    p.box("#e4e8ea", 0.14, 0.24, 0.8, 0.3, 0, 9);
+    p.box("#e4e8ea", 0.14, 0.3, 0.2, 0.78, 0, 9);
+    p.box("#e4e8ea", 0.14, 0.72, 0.8, 0.78, 0, 9);
+    p.line("#7d8790", 2, [0.86, 0.86, 0], [0.86, 0.86, 22]);
+    p.oval("#2f6fb8", 0.86, 0.86, 24, 7, 7);
+    const { c } = p, [x, y] = p.at(0.86, 0.86, 24);
+    c.strokeStyle = "#ffffff";
+    c.lineWidth = 1.6;
+    c.beginPath();
+    for (const [dx, dy] of [[-3, 3], [-3, -3], [0, 1], [3, -3], [3, 3]]) c.lineTo(x + dx, y + dy);
+    c.stroke();
+    p.tree(0.14, 0.92, 0.5);
+  },
   [WHEEL](p) {
     lot(p, "#cfe0b8", 2);
     p.floor("#e8d9c0", 0.3, 0.86, 1.94, 1.14);
@@ -476,13 +498,13 @@ function sprite(key: string, n: number, tall: number, draw: (p: Pen) => void): S
   return made;
 }
 
-const HEIGHTS: Record<number, number> = { [HOME]: 108, [SHOP]: 146, [FACTORY]: 56, [COAL]: 108, [SOLAR]: 16, [PARK]: 24, [SCHOOL]: 52, [HOSPITAL]: 78, [FIRE]: 52, [WHEEL]: 118, [TOWER]: 148 };
+const HEIGHTS: Record<number, number> = { [HOME]: 108, [SHOP]: 146, [FACTORY]: 56, [COAL]: 108, [SOLAR]: 16, [PARK]: 24, [SCHOOL]: 52, [HOSPITAL]: 78, [FIRE]: 52, [WHEEL]: 118, [TOWER]: 148, [SUBWAY]: 32 };
 const LEVEL_HEIGHTS: Record<number, number[]> = { [HOME]: [0, 32, 50, 108], [SHOP]: [0, 28, 50, 146], [FACTORY]: [0, 40, 56, 40] };
 
 export const building = (k: number, level: number, seed: number): Sprite =>
   sprite(`${k},${level},${LOT_DRAW[k] ? seed % 12 : 0}`, KINDS[k].size, LEVEL_HEIGHTS[k]?.[level] ?? HEIGHTS[k], p => (LOT_DRAW[k] ? LOT_DRAW[k](p, level, seed % 12) : DRAW[k](p)));
 
-export const roadTile = (links: number, bridge: boolean): Sprite => sprite(`r${links},${bridge}`, 1, 5, p => road(p, links, bridge));
+export const roadTile = (links: number, bridge: boolean, wide: boolean): Sprite => sprite(`r${links},${bridge},${wide}`, 1, 5, p => road(p, links, bridge, wide));
 export const grassTile = (seed: number): Sprite => sprite(`g${seed % 3}`, 1, 0, p => ground(p, ["#a3cf8b", "#a0cc88", "#a6d18e"][seed % 3]));
 export const waterTile = (seed: number, shore: number): Sprite => sprite(`w${seed % 3},${shore}`, 1, 0, p => {
   ground(p, "#6fb1dc");
@@ -504,8 +526,8 @@ export const emptyLot = (k: number): Sprite => sprite(`z${k}`, 1, 0, p => {
 });
 
 // 困っている建物の印。中心を原点に描く
-export const sign = (trouble: "noRoad" | "noPower" | "smoke"): Sprite => sprite(`!${trouble}`, 1, 12, ({ c }) => {
-  c.fillStyle = trouble === "noPower" ? "#ffd83a" : trouble === "noRoad" ? "#f4f4f2" : "#c9b6d8";
+export const sign = (trouble: "noRoad" | "noPower" | "smoke" | "unhappy"): Sprite => sprite(`!${trouble}`, 1, 12, ({ c }) => {
+  c.fillStyle = trouble === "noPower" ? "#ffd83a" : trouble === "noRoad" ? "#f4f4f2" : trouble === "unhappy" ? "#f2826e" : "#c9b6d8";
   c.strokeStyle = "#3a3d42";
   c.lineWidth = 1.2;
   c.beginPath();
@@ -527,6 +549,16 @@ export const sign = (trouble: "noRoad" | "noPower" | "smoke"): Sprite => sprite(
       c.moveTo(0, y);
       c.lineTo(0, y + 1.8);
     }
+    c.stroke();
+  } else if (trouble === "unhappy") {
+    for (const x of [-3, 3]) {
+      c.moveTo(x + 1.2, -2);
+      c.ellipse(x, -2, 1.2, 1.2, 0, 0, Math.PI * 2);
+    }
+    c.fill();
+    c.lineWidth = 1.4;
+    c.beginPath();
+    c.ellipse(0, 5, 3.4, 2.8, 0, Math.PI, Math.PI * 2);
     c.stroke();
   } else {
     for (const [x, y, r] of [[-2.5, 1.5, 3], [2.5, 1.5, 3], [0, -1.5, 3.6]]) {

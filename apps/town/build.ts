@@ -1,5 +1,5 @@
 // 建てる、取り壊す、元に戻す
-import { BRIDGE_COST, footprint, GRASS, isLot, KINDS, NONE, ROAD, type Town, TREE, TREE_COST, WATER } from "./town.ts";
+import { AVENUE, BRIDGE_COST, footprint, GRASS, isLot, isRoad, KINDS, NONE, ROAD, type Town, TREE, TREE_COST, WATER } from "./town.ts";
 
 export type Tool = "look" | "clear" | "tree" | number; // 数は建物の種類
 
@@ -20,7 +20,7 @@ const range = (a: number, b: number): number[] => Array.from({ length: Math.abs(
 function area(town: Town, tool: Tool, from: number, to: number): number[] {
   const { size } = town;
   const [x0, y0, x1, y1] = [from % size, Math.floor(from / size), to % size, Math.floor(to / size)];
-  if (tool === ROAD) {
+  if (typeof tool === "number" && isRoad(tool)) {
     const wide = Math.abs(x1 - x0) >= Math.abs(y1 - y0);
     const path = wide
       ? [...range(x0, x1).map(x => y0 * size + x), ...range(y0, y1).slice(1).map(y => y * size + x1)]
@@ -33,7 +33,7 @@ function area(town: Town, tool: Tool, from: number, to: number): number[] {
 // 空いた区画の上には、別のものを建てられる
 const free = (town: Town, i: number): boolean => town.kind[i] === NONE || isLot(town.kind[i]) && town.level[i] === 0;
 
-export const drags = (tool: Tool): boolean => tool === "clear" || tool === "tree" || tool === ROAD || isLot(tool as number);
+export const drags = (tool: Tool): boolean => tool === "clear" || tool === "tree" || isRoad(tool as number) || isLot(tool as number);
 
 export function plan(town: Town, tool: Tool, from: number, to: number): Plan {
   const made: Plan = { tool, good: [], bad: [], cost: 0, poor: false };
@@ -62,11 +62,12 @@ export function plan(town: Town, tool: Tool, from: number, to: number): Plan {
           made.good.push(i);
           made.cost += TREE_COST;
         }
-      } else if (town.kind[i] !== tool) {
-        if (!free(town, i) || water && tool !== ROAD) made.bad.push(i);
+      } else if (town.kind[i] !== tool && !(tool === ROAD && town.kind[i] === AVENUE)) {
+        const wider = tool === AVENUE && town.kind[i] === ROAD; // 道路は、そのまま大通りに広げられる
+        if (!free(town, i) && !wider || water && !isRoad(tool)) made.bad.push(i);
         else {
           made.good.push(i);
-          made.cost += water ? BRIDGE_COST : KINDS[tool].cost;
+          made.cost += water ? BRIDGE_COST[tool] : KINDS[tool].cost;
         }
       }
     }
