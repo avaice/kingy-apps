@@ -1,0 +1,23 @@
+{
+  "title": "FTP Client", "server": "Server", "edit": "Edit", "transfer": "Transfer",
+  "connect": "Connect...", "disconnect": "Disconnect", "exit": "Exit FTP Client",
+  "upload": "Upload", "download": "Download", "stop": "Stop",
+  "newFolder": "New folder", "rename": "Rename", "delete": "Delete", "selectAll": "Select all", "refresh": "Refresh", "up": "Up",
+  "name": "Name", "size": "Size", "time": "Modified", "items": "Items: {n}", "selected": "Selected: {n}", "usbDrive": "USB drive",
+  "connectTitle": "Connect to server", "connectButton": "Connect", "new": "New", "host": "Host:", "port": "Port:", "security": "Encryption:", "user": "User name:", "password": "Password:", "charset": "Encoding:",
+  "securityExplicit": "TLS", "securityImplicit": "TLS (implicit)", "securityNone": "None", "charsetAuto": "Auto", "savePassword": "Save password",
+  "ok": "OK", "cancel": "Cancel", "trust": "Trust", "overwrite": "Overwrite", "overwriteAll": "Overwrite all", "skip": "Skip",
+  "notConnected": "Not connected", "connected": "Connected to {name}", "connectedPlain": "Connected to {name} (not encrypted)", "connecting": "Connecting to {name}…",
+  "loading": "Loading…", "scanning": "Scanning…", "transferring": "Transferring…", "creating": "Creating…", "renaming": "Renaming…", "deleting": "Deleting…",
+  "nameLabel": "Name:", "deleteOne": "Delete \"{name}\"?", "deleteMany": "Delete {n} items?", "deleteServer": "Delete \"{name}\" from the list?",
+  "askOverwrite": "\"{name}\" already exists. Overwrite it?", "stopTransfer": "Stop the transfer?",
+  "someFailed": "Could not transfer {n} item(s)", "renamed": "{n} item(s) had names that cannot be used and were saved under new names",
+  "noAddress": "Server not found", "noConnection": "Could not connect to the server", "connectionLost": "The connection was lost", "timeout": "The server is not responding", "notFtp": "This is not an FTP server",
+  "loginFailed": "Could not log in", "refused": "The server refused", "tlsFailed": "Could not start encryption",
+  "noTls": "This server does not support encryption.\nConnect without it? Your password will also be sent as is.",
+  "badCertificate": "The server's certificate could not be verified. Trust it?", "certificateChanged": "The server's certificate is not the one you trusted before. Trust it?",
+  "noData": "Could not open the data connection", "stopped": "Stopped", "openFailed": "Could not open", "createFailed": "Could not create", "deleteFailed": "Could not delete", "renameFailed": "Could not rename",
+  "badName": "This name cannot be used", "nameUsed": "That name is already used", "saveFailed": "Could not save", "readFailed": "Could not read", "incomplete": "The transfer ended early",
+  "noSpace": "Not enough free space", "tooLarge": "Files of 4 GB or more cannot be saved", "pathTooLong": "The path is too long", "isFolder": "A folder with the same name exists", "isFile": "A file with the same name exists",
+  "saveServersFailed": "Could not save the server list"
+}

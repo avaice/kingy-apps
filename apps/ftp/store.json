@@ -1,0 +1,9 @@
+{
+  "version": "1.0",
+  "category": "internet",
+  "description": {
+    "en": "Upload and download files and folders on an FTP or FTPS server.",
+    "ja": "FTP・FTPS サーバーとファイルやフォルダをやりとりします。"
+  },
+  "min_kingy": "2.0"
+}

@@ -1,0 +1,8 @@
+{
+  "name": { "en": "FTP Client", "ja": "FTP クライアント" },
+  "icon": "icon.png",
+  "small_icon": "small_icon.png",
+  "permissions": ["Read", "Write", "External"],
+  "min_width": 600,
+  "min_height": 400
+}
