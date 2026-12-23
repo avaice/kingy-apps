@@ -351,6 +351,8 @@ function redrawView(): void {
 
 // 街が変わったとき
 export function redraw(): void {
+  const { kind } = view.town;
+  cars = cars.filter(it => kind[it.at] === ROAD && kind[it.to] === ROAD);
   things = [];
   pictured = false;
   drawn = null;

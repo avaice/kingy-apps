@@ -75,9 +75,11 @@ export function plan(town: Town, tool: Tool, from: number, to: number): Plan {
   return made;
 }
 
+const tileOf = (town: Town, i: number): Tile => ({ i, terrain: town.terrain[i], kind: town.kind[i], level: town.level[i], origin: town.origin[i] });
+
 export function build(town: Town, { tool, good, cost, poor }: Plan): Done | null {
   if (good.length === 0 || poor) return null;
-  const tiles = good.map((i): Tile => ({ i, terrain: town.terrain[i], kind: town.kind[i], level: town.level[i], origin: town.origin[i] }));
+  const tiles = good.map(i => tileOf(town, i));
   const big = typeof tool === "number" && !drags(tool);
   for (const i of good) {
     if (town.terrain[i] !== WATER) town.terrain[i] = tool === "tree" ? TREE : GRASS;
@@ -89,8 +91,10 @@ export function build(town: Town, { tool, good, cost, poor }: Plan): Done | null
   return { tiles, cost };
 }
 
+// 建てる前の様子に戻し、戻したことを取り消すための記録を返す。
 // 種類が変わるのは建てたときだけなので、新しい順に戻せばいつでも戻せる
-export function undo(town: Town, { tiles, cost }: Done): void {
+export function revert(town: Town, { tiles, cost }: Done): Done {
+  const now = tiles.map(({ i }) => tileOf(town, i));
   for (const { i, terrain, kind, level, origin } of tiles) {
     town.terrain[i] = terrain;
     town.kind[i] = kind;
@@ -98,4 +102,5 @@ export function undo(town: Town, { tiles, cost }: Done): void {
     town.origin[i] = origin;
   }
   town.money += cost;
+  return { tiles: now, cost: -cost };
 }

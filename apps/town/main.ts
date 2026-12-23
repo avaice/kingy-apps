@@ -1,4 +1,4 @@
-import { build, type Done, drags, plan, type Tool, undo as undoBuild } from "./build.ts";
+import { build, type Done, drags, plan, revert, type Tool } from "./build.ts";
 import * as saves from "./saves.ts";
 import { advance, budget, type Event as TownEvent, Fields, missing, PEOPLE, powerFor, REACH, refresh, trouble, workers } from "./sim.ts";
 import {
@@ -29,6 +29,7 @@ let path = "";
 let tool: Tool = "look";
 let speed = 1;
 let done: Done[] = [];
+let undone: Done[] = [];
 let saved = 0; // 最後に保存した時刻
 let saveFailed = false;
 
@@ -44,13 +45,16 @@ function render(): void {
   $("f-money").className = town.money < 0 ? "minus" : "";
   $("f-total").textContent = signed(budget(town, fields).total);
   $("f-date").textContent = t("date", { y: Math.floor(town.month / 12) + 1, m: town.month % 12 + 1 });
-  $("s-name").textContent = `${saves.nameOf(path)}  ${t(RANKS[town.rank].id)}`;
+  $("s-name").textContent = saves.nameOf(path);
+  $("s-rank").textContent = t(RANKS[town.rank].id);
+  $("s-save").textContent = saveFailed ? t("saveFailed") : "";
   for (const [kind, id] of [[HOME, "d-home"], [SHOP, "d-shop"], [FACTORY, "d-factory"]] as const) {
     const want = Math.max(0, fields.demand[kind]);
     $(id).style.width = `${Math.round(want * 100)}%`;
   }
   SPEEDS.forEach((id, i) => $(id).classList.toggle("on", i === speed));
   $("undo").classList.toggle("off", done.length === 0);
+  $("redo").classList.toggle("off", undone.length === 0);
   $("zoomIn").classList.toggle("off", view.zoom === ZOOMS[ZOOMS.length - 1]);
   $("zoomOut").classList.toggle("off", view.zoom === ZOOMS[0]);
   $("smoke").classList.toggle("on", view.smoke);
@@ -219,17 +223,21 @@ function place(): void {
   }
   done.push(made);
   if (done.length > UNDO_MAX) done.shift();
+  undone = [];
   changedByHand();
   if (!drags(tool)) view.plan = null; // 建てたばかりの所を、建てられない所として見せない
   render();
 }
 
-function undo(): void {
-  const made = done.pop();
+function restore(from: Done[], to: Done[]): void {
+  const made = from.pop();
   if (!made) return;
-  undoBuild(town, made);
+  to.push(revert(town, made));
   changedByHand();
 }
+
+const undo = (): void => restore(done, undone);
+const redo = (): void => restore(undone, done);
 
 function pick(next: Tool): void {
   if (locked(next)) return;
@@ -247,6 +255,7 @@ function start(next: Town, file: string): void {
   fields = new Fields(town.kind.length);
   refresh(town, fields);
   done = [];
+  undone = [];
   drag = null;
   anchor = -1;
   rest = 0;
@@ -264,14 +273,15 @@ function save(): boolean {
   saved = performance.now();
   const to = saves.save(town, path);
   if (to === null) {
-    if (!saveFailed) news(t("saveFailed"));
     saveFailed = true;
+    render();
     return false;
   }
+  const shownFailed = saveFailed;
   saveFailed = false;
-  if (to !== path) {
+  if (to !== path) localStorage.setItem("last", to);
+  if (to !== path || shownFailed) {
     path = to;
-    localStorage.setItem("last", path);
     render();
   }
   return true;
@@ -454,6 +464,7 @@ const MENUS: Record<string, () => MenuItem[]> = {
   ],
   buildMenu: () => [
     { label: t("undo"), key: "Ctrl+Z", off: done.length === 0, run: undo },
+    { label: t("redo"), key: "Ctrl+Y", off: undone.length === 0, run: redo },
     "-",
     ...TOOLS.map(([kind, key]): MenuItem => ({ label: t(idOf(kind)), key, on: kind === tool, off: locked(kind), run: () => pick(kind) })),
   ],
@@ -520,7 +531,7 @@ total.title = t("monthly");
 money.append(total);
 $("toolbar").append(
   ...SPEEDS.map((id, i) => button(id, () => (i === 0 ? togglePause() : setSpeed(i)))), make("i", "sep"),
-  button("undo", undo), button("budget", openBudget), button("smoke", toggleSmoke), make("i", "sep"),
+  button("undo", undo), button("redo", redo), button("budget", openBudget), button("smoke", toggleSmoke), make("i", "sep"),
   button("zoomOut", () => zoomBy(-1)), button("zoomIn", () => zoomBy(1)),
   make("div", "fill"), figure("f-people", t("people")), money, figure("f-date"),
 );
@@ -632,7 +643,7 @@ function walk(name: string, extend: boolean): void {
 }
 
 const CTRL: Record<string, () => void> = {
-  n: () => void newTown(), o: openTown, z: undo, "+": () => zoomBy(1), "=": () => zoomBy(1), ";": () => zoomBy(1), "-": () => zoomBy(-1),
+  n: () => void newTown(), o: openTown, z: undo, y: redo, "+": () => zoomBy(1), "=": () => zoomBy(1), ";": () => zoomBy(1), "-": () => zoomBy(-1),
 };
 const KEYS: Record<string, () => void> = {
   " ": togglePause, 1: () => setSpeed(1), 2: () => setSpeed(2), 3: () => setSpeed(3), b: openBudget, l: toggleSmoke, F2: () => void renameTown(), Home: showTown,
@@ -643,6 +654,10 @@ function key(e: KeyboardEvent): boolean {
   if (e.altKey) return false;
   const name = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (e.ctrlKey) {
+    if (name === "z" && e.shiftKey && !drag) {
+      redo();
+      return true;
+    }
     if (!Object.hasOwn(CTRL, name) || drag) return false;
     CTRL[name]();
     return true;
