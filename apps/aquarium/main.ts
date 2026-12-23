@@ -1,6 +1,6 @@
 import { drop, step, type Point } from "./fish.ts";
 import { changeWater, clean, create, dayOf, eat, fullness, hungry, leave, load, save, stage, type Tank, weak } from "./tank.ts";
-import { area, bubble, draw as drawView, lighten, ready } from "./view.ts";
+import { area, bubble, draw as drawView, lighten, ready, seen, touch } from "./view.ts";
 
 interface Progress extends HTMLElement { value: number }
 interface Choice { label: string; value: string }
@@ -13,7 +13,7 @@ declare const kingy: {
 
 const BAR = 38;
 const FRAME = 1000 / 16;
-const HEAVY = 36; // 描いてから次に呼ばれるまでが、平均でこれより長ければ、描き方を軽くする
+const HEAVY = [36, 50]; // 描いてから次に呼ばれるまでの平均が、これより長ければ、描き方を 1 段ずつ軽くする
 const SETTLE = 8, MEASURE = 24; // 平均を取る前に捨てるコマ数と、平均を取るコマ数
 const REFRESH = 60 * 1000;
 const MURKS = 20; // 濁りの段階の数
@@ -82,13 +82,17 @@ function refill(): void {
 const inTank = (e: MouseEvent): Point => ({ x: e.clientX, y: e.clientY });
 
 function listen(): void {
+  for (const type of ["mousedown", "mouseup", "click", "keydown"]) document.addEventListener(type, touch);
   $("feed").addEventListener("click", feed);
   $("change").addEventListener("click", refill);
   $("rename").addEventListener("click", () => void rename());
   $("tank").addEventListener("mousedown", (e: MouseEvent) => {
     if (e.button === 0) drop(inTank(e).x);
   });
-  $("tank").addEventListener("mousemove", (e: MouseEvent) => { pointer = inTank(e); });
+  $("tank").addEventListener("mousemove", (e: MouseEvent) => {
+    pointer = inTank(e);
+    if (e.buttons !== 0) touch();
+  });
   $("tank").addEventListener("mouseleave", () => { pointer = null; });
 }
 
@@ -99,11 +103,16 @@ let murk = 0; // 見えている濁り。水を替えると少しずつ澄む
 let called = 0;
 let drawn = false; // 前の呼び出しで描いた
 let frames = 0, spent = 0;
+let lightened = 0;
 
 function measure(time: number): void {
   if (++frames > SETTLE) spent += time;
-  if (frames < SETTLE + MEASURE) return;
-  if (spent / MEASURE > HEAVY) lighten();
+  const heavy = spent > HEAVY[lightened] * MEASURE;
+  if (!heavy && frames < SETTLE + MEASURE) return;
+  if (heavy) {
+    lighten();
+    lightened++;
+  }
   frames = spent = 0;
 }
 
@@ -122,7 +131,7 @@ function draw(now: number): void {
   }
 
   const size = stage(tank), time = Date.now(), hour = new Date().getHours();
-  const { eaten, melted } = step(dt, size, hungry(tank, time), weak(tank, time), pointer);
+  const { eaten, melted } = step(dt, size, seen() && hungry(tank, time), weak(tank, time), pointer);
   if (eaten > 0) change(eat);
   for (let i = 0; i < melted; i++) change(leave);
 

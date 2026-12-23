@@ -14,4 +14,4 @@ python3 small.py ../../apps/aquarium/images
 | `fish_model.py`、`fish.py` | 金魚の形・うろこ・ひれ・泳ぎ、材質 |
 | `tank.py`、`water.py` | 水槽の中の物と光、水面の波とゆれる光 |
 | `render.py` | 連番の絵を EXR で書き出す |
-| `grade.py`、`pack.py`、`small.py` | 光の筋と昼・夜の色を付けて、WebP にまとめる |
+| `grade.py`、`pack.py`、`small.py` | 光の筋と昼・夜の色を付けて、WebP と、コマの場所の表（`apps/aquarium/sheets.ts`）にまとめる |
