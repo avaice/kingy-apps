@@ -17,6 +17,7 @@ declare const kingy: {
   appendFile(path: string, data: Uint8Array): boolean;
   readDir(path: string): Entry[] | null;
   createDir(path: string): boolean;
+  rename(from: string, to: string): boolean;
   remove(path: string): boolean;
   drives(): { path: string; label: string }[];
   size(path: string): number | null;
@@ -69,9 +70,36 @@ async function hold<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+// 長い名前は途中を省く
+export const short = (name: string): string => (name.length > 40 ? `${name.slice(0, 24)}…${name.slice(-12)}` : name);
+
+// ダイアログの文は折り返さないので、小さいウィンドウに収まる幅で改行する
+const WIDTH = 60; // 半角の文字数
+function wrap(line: string): string {
+  const lines = [""];
+  let used = 0;
+  for (const word of line.match(/[!-~]+|[^!-~]/gu) ?? []) {
+    const wide = /^[ -~]/.test(word) ? 1 : 2;
+    if (used > 0 && used + Math.min(word.length * wide, WIDTH) > WIDTH) {
+      lines.push("");
+      used = 0;
+      if (word === " ") continue;
+    }
+    for (const c of word) {
+      if (used + wide > WIDTH) {
+        lines.push("");
+        used = 0;
+      }
+      lines[lines.length - 1] += c;
+      used += wide;
+    }
+  }
+  return lines.join("\n");
+}
+
 // buttons の最後は、閉じたときの答え（キャンセル）
 export async function message(text: string, buttons: Choice[] = [{ label: t("ok"), value: "" }], first = 0): Promise<string> {
-  return hold(async () => (await kingy.dialog({ title: t("title"), text, icon: "warning", buttons, default: first })).button);
+  return hold(async () => (await kingy.dialog({ title: t("title"), text: text.split("\n").map(wrap).join("\n"), icon: "warning", buttons, default: first })).button);
 }
 
 // 一行の入力。取り消したら null

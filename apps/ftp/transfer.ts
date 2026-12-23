@@ -6,8 +6,9 @@ import { os } from "./ui.ts";
 
 const CHUNK = 1 << 18; // ファイルを一度に読み書きする大きさ
 
+interface Upload extends Task { old: string | null } // old は、上書きするファイルの名前
 export interface Task { from: string; to: string; name: string; size: number }
-export type Choice = "yes" | "all" | "skip" | "stop";
+export type Choice = "yes" | "all" | "skip" | "skipAll" | "stop";
 
 export interface Progress {
   name: string; // 今のファイル。調べている間は空
@@ -17,7 +18,12 @@ export interface Progress {
   total: number;
 }
 
-export interface Result { failed: { name: string; error: FtpError }[]; renamed: number; stopped: boolean }
+export interface Result {
+  failed: { name: string; error: FtpError }[];
+  renamed: { from: string; to: string }[]; // 使えない名前だったので、変えて保存したもの
+  broken: string[]; // 上書きの途中で終わった、サーバーのファイル
+  stopped: boolean;
+}
 
 export const joinRemote = (dir: string, name: string): string => (dir.endsWith("/") ? dir + name : `${dir}/${name}`);
 export function parentRemote(path: string): string {
@@ -36,10 +42,11 @@ export class Transfer {
   progress: Progress = { name: "", file: 0, files: 0, done: 0, total: 0 };
   #session: Session;
   #confirm: (name: string) => Promise<Choice>;
-  #all = false;
+  #all: Choice | null = null; // 残りの全部への答え
   #agreed: Task | null = null; // 上書きしてよいと言われたもの。やり直すときに、もう一度聞かない
   #stopped = false;
-  #result: Result = { failed: [], renamed: 0, stopped: false };
+  #broken = new Set<string>();
+  #result: Result = { failed: [], renamed: [], broken: [], stopped: false };
 
   // confirm は、同じ名前のファイルがあるときに聞く
   constructor(session: Session, confirm: (name: string) => Promise<Choice>) {
@@ -69,6 +76,7 @@ export class Transfer {
       if (!this.#stopped) throw e;
       this.#result.stopped = true;
     }
+    this.#result.broken = [...this.#broken];
     return this.#result;
   }
 
@@ -94,15 +102,16 @@ export class Transfer {
     }
   }
 
-  // 上書きしてよいか。だめなら飛ばす
-  async #allowed(task: Task): Promise<boolean> {
-    if (this.#all || this.#agreed === task) return true;
-    const choice = await this.#confirm(task.name);
+  // name に上書きしてよいか。だめなら飛ばす
+  async #allowed(task: Task, name: string): Promise<boolean> {
+    if (this.#agreed === task) return true;
+    const choice = this.#all ?? await this.#confirm(name);
     if (choice === "stop") this.#stopped = true;
     this.#check();
-    this.#all = choice === "all";
-    if (choice !== "skip") this.#agreed = task;
-    return choice !== "skip";
+    if (choice === "all" || choice === "skipAll") this.#all = choice;
+    const yes = choice === "yes" || choice === "all";
+    if (yes) this.#agreed = task;
+    return yes;
   }
 
   // ---- ダウンロード ----
@@ -125,7 +134,7 @@ export class Transfer {
       let name = localName(item.name);
       for (let n = 2; taken.has(name.toLowerCase()); n++) name = localName(item.name, n);
       taken.add(name.toLowerCase());
-      if (name !== item.name) this.#result.renamed++;
+      if (name !== item.name) this.#result.renamed.push({ from: item.name, to: name });
       const task = { from: joinRemote(from, item.name), to: joinLocal(to, name), name: item.name, size: item.size ?? 0 };
       try {
         if (tooLong(task.to)) throw new FtpError("pathTooLong");
@@ -147,7 +156,7 @@ export class Transfer {
   async #receive(task: Task): Promise<void> {
     const old = os.size(task.to) !== null;
     if (os.readDir(task.to) !== null) throw new FtpError("isFolder");
-    if (old && !await this.#allowed(task)) return;
+    if (old && !await this.#allowed(task, task.to.slice(task.to.lastIndexOf("/") + 1))) return;
     const path = old ? partName(task.to) : task.to;
     let parts: Uint8Array[] = [];
     let held = 0;
@@ -167,7 +176,7 @@ export class Transfer {
     };
     if (!os.writeFile(path, new Uint8Array(0))) throw new FtpError("saveFailed");
     try {
-      await this.#session.download(task.from, async part => {
+      await this.#session.download(task.from, task.size, part => {
         size += part.length;
         if (size > FILE_MAX) throw new FtpError("tooLarge");
         parts.push(part);
@@ -177,50 +186,47 @@ export class Transfer {
       });
       flush();
       if (task.size > 0 && size < task.size) throw new FtpError("incomplete");
+      if (old && !os.rename(path, task.to)) throw new FtpError("saveFailed");
     } catch (e) {
       os.remove(path);
       throw e;
     }
-    if (old) await this.#replace(path, task.to, size);
-  }
-
-  // 受け取り終えた part を target に写して消す。写せなければ part を残す
-  async #replace(part: string, target: string, size: number): Promise<void> {
-    if (!os.writeFile(target, new Uint8Array(0))) throw new FtpError("saveFailed", part);
-    for (let at = 0; at < size; at += CHUNK) {
-      const data = os.readBytes(part, at, CHUNK);
-      if (data === null || data.length === 0 || !os.appendFile(target, data)) throw new FtpError("saveFailed", part);
-      await new Promise(resolve => setTimeout(resolve, 0)); // 画面を止めない
-    }
-    os.remove(part);
   }
 
   // ---- アップロード ----
   upload(items: LocalItem[], to: string): Promise<Result> {
     return this.#finish(async () => {
-      const tasks: (Task & { old: boolean })[] = [];
+      const tasks: Upload[] = [];
       await this.#gather(items, to, await this.#session.list(to), tasks);
-      await this.#run(tasks, task => this.#send(task as Task & { old: boolean }));
+      await this.#run(tasks, task => this.#send(task as Upload));
     });
   }
 
   // items を to に送る仕事を集める。there は、to に今あるもの
-  async #gather(items: LocalItem[], to: string, there: Item[], tasks: (Task & { old: boolean })[]): Promise<void> {
+  async #gather(items: LocalItem[], to: string, there: Item[], tasks: Upload[]): Promise<void> {
+    const exact = new Map(there.map(e => [e.name, e]));
+    // 大文字と小文字を区別しないサーバーでは、違いがそれだけのものも同じ名前になる
+    const folded = new Map(there.map(e => [e.name.toLowerCase(), e]));
     for (const item of items) {
       this.#check();
       const target = joinRemote(to, item.name);
-      const same = there.find(e => e.name === item.name);
+      const same = exact.get(item.name);
+      const like = same ?? folded.get(item.name.toLowerCase());
       try {
         if (item.dir) {
           if (same && !same.dir && !same.link) throw new FtpError("isFile");
-          if (!same) await this.#session.createDir(target);
+          let found = same !== undefined;
+          if (!same) await this.#session.createDir(target).catch(e => {
+            if (lost(e) || !like?.dir) throw e;
+            found = true;
+          });
           const inside = (os.readDir(item.path) ?? []).map(e => ({ ...item, name: e.name, dir: e.dir, path: joinLocal(item.path, e.name) }));
-          await this.#gather(inside, target, same ? await this.#session.list(target) : [], tasks);
+          await this.#gather(inside, target, found ? await this.#session.list(target) : [], tasks);
         } else {
           const size = os.size(item.path);
           if (size === null) throw new FtpError("readFailed");
           if (same?.dir) throw new FtpError("isFolder");
-          tasks.push({ from: item.path, to: target, name: item.name, size, old: same !== undefined });
+          tasks.push({ from: item.path, to: target, name: item.name, size, old: like?.name ?? null });
         }
       } catch (e) {
         this.#fail(item.name, e);
@@ -229,8 +235,8 @@ export class Transfer {
     }
   }
 
-  async #send(task: Task & { old: boolean }): Promise<void> {
-    if (task.old && !await this.#allowed(task)) return;
+  async #send(task: Upload): Promise<void> {
+    if (task.old !== null && !await this.#allowed(task, task.old)) return;
     let at = 0;
     let broken = false;
     let started = false;
@@ -250,9 +256,13 @@ export class Transfer {
         this.progress.done += bytes;
       });
       if (broken) throw new FtpError("readFailed");
+      this.#broken.delete(task.to);
     } catch (e) {
+      // 長い転送の間に命令の接続だけが切られると、送り終えていても返事が届かない
+      if (started && lost(e) && !this.#stopped && at >= task.size && await this.#session.size(task.to).catch(() => null) === task.size) return;
       // 途中までのファイルを、サーバーに残さない
-      if (started && !task.old) await this.#session.remove(task.to, false).catch(() => {});
+      if (started && task.old === null) await this.#session.remove(task.to, false).catch(() => {});
+      else if (started) this.#broken.add(task.to);
       throw e;
     }
   }
@@ -260,6 +270,14 @@ export class Transfer {
 
 // サーバーの path を消す。フォルダなら中身ごと
 export async function removeRemote(session: Session, path: string, dir: boolean): Promise<void> {
-  if (dir) for (const e of await session.list(path)) await removeRemote(session, joinRemote(path, e.name), e.dir);
+  if (dir) {
+    // フォルダを指すリンクを、フォルダとして返すサーバーがある。中身より先に、リンクだけを消せるか試す
+    const link = await session.remove(path, false).then(() => true, e => {
+      if (lost(e)) throw e;
+      return false;
+    });
+    if (link) return;
+    for (const e of await session.list(path)) await removeRemote(session, joinRemote(path, e.name), e.dir);
+  }
   await session.remove(path, dir);
 }

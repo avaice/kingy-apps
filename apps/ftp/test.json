@@ -3,16 +3,16 @@
   "steps": [
     "wait 500", "text 127.0.0.1", "key Tab", "key Tab", "key Ctrl+a", "text 2121", "key Tab", "text kingy", "key Tab", "text secret", "shot connect",
     "key Enter", "wait 500", "shot no-tls", "key Tab", "key Enter", "wait 1000",
-    "key Tab", "click #t-newFolder", "wait 300", "text site", "key Enter", "wait 300", "key Enter", "wait 300",
+    "key Tab", "key Ctrl+Shift+n", "wait 300", "text site", "key Enter", "wait 300", "key Enter", "wait 300",
     "key Tab", "key Ctrl+a", "click #t-download", "wait 2000", "shot downloaded",
-    "key Tab", "key Home", "key Delete", "wait 300", "key Enter", "wait 300",
+    "key Tab", "key Home", "key Delete", "wait 300", "key Tab", "key Enter", "wait 300",
     "click #remote .row-file:nth-child(2)", "key Enter", "wait 500",
     "key Tab", "key Ctrl+a", "key Ctrl+u", "wait 2000",
     "key Tab", "key End", "key F2", "wait 300", "shot rename", "key Ctrl+a", "text news.txt", "key Enter", "wait 500",
-    "key Tab", "key Ctrl+a", "key Delete", "wait 300", "key Enter", "wait 300",
+    "key Tab", "key Ctrl+a", "key Delete", "wait 300", "key Tab", "key Enter", "wait 300",
     "key Tab", "key Ctrl+a", "key Ctrl+d", "wait 2000",
     "key Home", "key Down", "key Ctrl+d", "wait 500", "shot overwrite", "key Enter", "wait 1000",
-    "key Home", "click #m-edit", "shot menu", "key Esc", "key Delete", "wait 300", "key Enter", "wait 1000"
+    "key Home", "click #m-edit", "shot menu", "key Esc", "key Delete", "wait 300", "key Tab", "key Enter", "wait 1000"
   ],
   "expect": [
     { "text": "#s-state", "is": "Connected to 127.0.0.1 (not encrypted)" },

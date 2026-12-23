@@ -35,7 +35,8 @@ body { font: 12px/16px sans-serif; color: #222222; background: #f2f2f2; cursor: 
 .list { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; background: #ffffff; border: 1px solid #aaaaaa; border-radius: 3px; }
 .pane.on .list { border-color: #1375bf; }
 .pane.drop .list { background: #cfe9ff; }
-.head { display: flex; flex: none; height: 21px; padding-right: 16px; background: linear-gradient(#fff,#f2f2f2); border-bottom: 1px solid #d4d4d4; }
+.head { display: flex; flex: none; height: 21px; background: linear-gradient(#fff,#f2f2f2); border-bottom: 1px solid #d4d4d4; }
+.head.bar { padding-right: 16px; }
 .head .c { line-height: 20px; border-right: 1px solid #d4d4d4; }
 .c { flex: none; padding: 0 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .c.name { display: flex; align-items: center; flex: 1; gap: 5px; min-width: 0; }

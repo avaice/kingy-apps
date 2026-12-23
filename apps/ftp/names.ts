@@ -59,6 +59,22 @@ export function isUtf8(bytes: Uint8Array): boolean {
   }
 }
 
+// 一覧を 1 行ずつ読む。UTF-8 で読めない行は Shift_JIS とみなす。charset は、日本語の名前に多いほう（なければ null）
+export function decodeList(bytes: Uint8Array): { text: string; charset: Charset | null } {
+  if (isUtf8(bytes)) return { text: decode(bytes, "utf-8"), charset: bytes.some(b => b >= 0x80) ? "utf-8" : null };
+  const lines: string[] = [];
+  let lead = 0; // UTF-8 の行がどれだけ多いか
+  for (let at = 0; at < bytes.length;) {
+    const end = bytes.indexOf(10, at);
+    const line = bytes.subarray(at, end < 0 ? bytes.length : end);
+    const utf8 = isUtf8(line);
+    if (line.some(b => b >= 0x80)) lead += utf8 ? 1 : -1;
+    lines.push(decode(line, utf8 ? "utf-8" : "shift_jis"));
+    at += line.length + 1;
+  }
+  return { text: lines.join("\n"), charset: lead > 0 ? "utf-8" : "shift_jis" };
+}
+
 const pad = (n: number): string => String(n).padStart(2, "0");
 const stamp = (d: Date): string => `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -83,12 +99,13 @@ function parseFacts(line: string): Item | null {
   };
 }
 
-const UNIX = /^([-bcdlps])\S{9,10}\s+.*?\s?(\d+)\s+([A-Z][a-z]{2}\s+\d{1,2}|\d{1,2}\s+[A-Z][a-z]{2}|\d{1,2}月\s*\d{1,2}日?)\s+(\d{1,2}:\d\d|\d{4})\s(.+)$/;
+const UNIX = /^([-bcdlps])\S{9,10}\s+.*?\s?(\d+)\s+([A-Z][a-z]{2}\s+\d{1,2}|\d{1,2}\s+[A-Z][a-z]{2}|\d{1,2}月\s*\d{1,2}日?|\d{4}-\d\d-\d\d)\s+(\d{1,2}:\d\d|\d{4})\s(.+)$/;
 const DOS = /^(\d\d)-(\d\d)-(\d{4}|\d\d)\s+(\d\d):(\d\d)([AP]M)?\s+(<DIR>|\d+)\s+(.+)$/;
 
 // ls -l の日付。年がなければ、今日までの 1 年のうちのその日
 function unixTime(day: string, clock: string, now: Date): string {
   const digits = day.match(/\d+/g) ?? [];
+  if (digits.length === 3) return `${digits.join("/")} ${clock}`;
   const word = /[a-z]{3}/i.exec(day)?.[0].toLowerCase();
   const month = word === undefined ? Number(digits[0]) - 1 : MONTHS.indexOf(word);
   const date = Number(digits[digits.length - 1]);
@@ -117,7 +134,15 @@ function parseLine(line: string, now: Date): Item | null {
   return { name, dir: size === "<DIR>", link: false, size: size === "<DIR>" ? null : Number(size), time: `${full}/${month}/${day} ${pad(hours)}:${minute}` };
 }
 
-export function parseList(text: string, facts: boolean, now = new Date()): Item[] {
-  return text.split("\n").map(line => line.replace(/\r$/, "")).map(line => (facts ? parseFacts(line) : parseLine(line, now)))
-    .filter((item): item is Item => item !== null && item.name !== "" && item.name !== "." && item.name !== ".." && !item.name.includes("/"));
+// unknown は、読めなかった行（なければ null）
+export function parseList(text: string, facts: boolean, now = new Date()): { items: Item[]; unknown: string | null } {
+  const items: Item[] = [];
+  let unknown: string | null = null;
+  for (const line of text.split("\n").map(line => line.replace(/\r$/, ""))) {
+    const item = facts ? parseFacts(line) : parseLine(line, now);
+    if (item === null) {
+      if (!facts && line.trim() !== "" && !/^\S+\s+\d+\S*$/.test(line)) unknown ??= line; // 「total 12」は ls -l の 1 行目
+    } else if (item.name !== "" && item.name !== "." && item.name !== ".." && !item.name.includes("/")) items.push(item);
+  }
+  return { items, unknown };
 }

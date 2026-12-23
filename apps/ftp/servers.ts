@@ -1,5 +1,5 @@
 // サーバーの一覧と、接続のダイアログ
-import { $, busy, closeMenu, make, message, os, t, type Check, type Field, type List, type Select } from "./ui.ts";
+import { $, busy, closeMenu, make, message, os, short, t, type Check, type Field, type List, type Select } from "./ui.ts";
 import type { Login, Security } from "./ftp.ts";
 import type { Charset } from "./names.ts";
 
@@ -65,20 +65,31 @@ function show(): void {
   ($("server-delete") as HTMLElement & { disabled: boolean }).disabled = current < 0;
 }
 
-// 入力したサーバー。使えなければ、その欄を選んで null
-function read(): Server | null {
-  let name = host.value.trim();
+async function reject(field: Field, key: string): Promise<null> {
+  await message(t(key));
+  field.focus();
+  return null;
+}
+
+function plain(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+// 入力したサーバー。使えなければ知らせて null
+async function read(): Promise<Server | null> {
+  // ftp://user:password@host:21/ の形で貼り付けられたら、それぞれの欄に分ける
+  const parts = /^(?:ftps?:\/\/)?(?:([^\s/:@]*)(?::([^\s/@]*))?@)?([^\s/:@]+)(?::(\d*))?(?:\/.*)?$/i.exec(host.value.trim());
+  if (!parts) return reject(host, "badHost");
+  const name = host.value = parts[3];
+  if (parts[1]) user.value = plain(parts[1]);
+  if (parts[2]) password.value = plain(parts[2]);
+  if (parts[4]) port.value = parts[4];
   const number = /^\d{1,5}$/.test(port.value.trim()) ? Number(port.value) : 0;
-  // ftp://host/ の形で貼り付けられたら、ホスト名だけにする
-  name = name.replace(/^ftps?:\/\//i, "").replace(/\/.*$/, "");
-  if (!/^[^\s/@:]+$/.test(name)) {
-    host.focus();
-    return null;
-  }
-  if (number < 1 || number > 65535) {
-    port.focus();
-    return null;
-  }
+  if (number < 1 || number > 65535) return reject(port, "badPort");
   const old = servers[current];
   const same = old && old.host === name && old.port === number;
   return {
@@ -114,8 +125,8 @@ export async function keep(server: Server): Promise<void> {
   if (!store()) await message(t("saveServersFailed"));
 }
 
-function accept(): void {
-  const server = read();
+async function accept(): Promise<void> {
+  const server = await read();
   if (server === null) return;
   if (current >= 0) servers[current] = server;
   else current = servers.push(server) - 1;
@@ -163,7 +174,7 @@ $("server-new").addEventListener("click", () => {
 });
 $("server-delete").addEventListener("click", async () => {
   const server = servers[current];
-  if (!server || await message(t("deleteServer", { name: label(server) }), [{ label: t("delete"), value: "yes" }, { label: t("cancel"), value: "" }]) !== "yes") return;
+  if (!server || await message(t("deleteServer", { name: short(label(server)) }), [{ label: t("delete"), value: "yes" }, { label: t("cancel"), value: "" }], 1) !== "yes") return;
   servers = servers.filter(s => s !== server);
   current = Math.min(current, servers.length - 1);
   if (!store()) await message(t("saveServersFailed"));

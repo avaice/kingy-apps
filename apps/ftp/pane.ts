@@ -22,6 +22,7 @@ export class Pane<T extends Item> {
   items: T[] = [];
   #hooks: Hooks<T>;
   #field: Field;
+  #head: HTMLElement;
   #scroll: HTMLElement;
   #rows: HTMLElement;
   #note: HTMLElement;
@@ -45,7 +46,7 @@ export class Pane<T extends Item> {
     up.addEventListener("click", () => hooks.up());
     where.append(icon(id === "local" ? "user-space" : "server"), this.#field, up);
     const list = make("div", "list");
-    const head = make("div", "head");
+    const head = this.#head = make("div", "head");
     head.append(make("div", "c name", t("name")), make("div", "c size", t("size")));
     if (time) head.append(make("div", "c time", t("time")));
     this.#scroll = make("div", "scroll");
@@ -82,7 +83,8 @@ export class Pane<T extends Item> {
     this.#note.textContent = "";
     this.#rows.style.height = `${items.length * ROW}px`;
     if (!same) this.#scroll.scrollTop = 0;
-    this.#selected = new Set(this.items.filter(item => keep.includes(item.name)));
+    const names = new Set(keep);
+    this.#selected = new Set(this.items.filter(item => names.has(item.name)));
     this.#cursor = this.#anchor = this.items.findIndex(item => this.#selected.has(item));
     if (this.#cursor >= 0) this.#reveal();
     this.#draw();
@@ -146,6 +148,7 @@ export class Pane<T extends Item> {
   // 見えている行だけを作る
   #draw(): void {
     const top = this.#scroll.scrollTop;
+    this.#head.classList.toggle("bar", this.items.length * ROW > this.#scroll.clientHeight); // スクロールバーの分を空ける
     const first = Math.max(0, Math.floor(top / ROW));
     const last = Math.min(this.items.length, Math.ceil((top + this.#scroll.clientHeight) / ROW));
     this.#drawn = this.items.slice(first, last).map((item, i) => ({ row: this.#row(item, first + i), item, index: first + i }));

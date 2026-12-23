@@ -4,7 +4,7 @@ import type { Item } from "./names.ts";
 import { Pane } from "./pane.ts";
 import { cancel, chooseServer, choosing, keep, type Server } from "./servers.ts";
 import { joinRemote, parentRemote, removeRemote, Transfer, type Choice, type Result } from "./transfer.ts";
-import { $, ask, busy, closeMenu, formatSize, icon, make, menuKey, menuOwner, message, os, showMenu, t, type MenuItem, type Progress } from "./ui.ts";
+import { $, ask, busy, closeMenu, formatSize, icon, make, menuKey, menuOwner, message, os, short, showMenu, t, type MenuItem, type Progress } from "./ui.ts";
 
 const STOP_MS = 5000;
 const DOWNLOADS = "downloads"; // WebTraveler の保存先と同じ
@@ -74,7 +74,7 @@ const ready = (): boolean => session !== null && !working;
 
 function errorText(e: unknown): string {
   if (!(e instanceof FtpError)) throw e;
-  return e.detail ? `${t(e.message)}\n${e.detail}` : t(e.message);
+  return e.detail ? `${t(e.message)}\n${e.detail.slice(0, 200)}` : t(e.message);
 }
 
 // サーバーとのやりとりを 1 つ行う。失敗したら知らせて false
@@ -136,8 +136,10 @@ async function connect(): Promise<void> {
   if (chosen === null) return;
   if (transfer && !await confirmStop()) return;
   await disconnect();
+  let plain = false; // この接続だけ、暗号化しない
   for (;;) {
-    const s = new Session(chosen);
+    const login: Server = plain ? { ...chosen, security: "none" } : chosen;
+    const s = new Session(login);
     working = true;
     state = t("connecting", { name: chosen.host });
     session = s;
@@ -146,7 +148,7 @@ async function connect(): Promise<void> {
     try {
       await s.open();
       if (session !== s) return s.end(); // 待つ間に切断した
-      server = chosen;
+      server = login;
       await show(s, s.home);
       if (session !== s) return;
       working = false;
@@ -160,12 +162,12 @@ async function connect(): Promise<void> {
       if (!(e instanceof FtpError)) throw e;
       if (e.certificate) {
         const known = chosen.certificate !== "";
-        const print = (e.certificate.toUpperCase().match(/../g) ?? []).join(":");
-        if (await message(`${t(known ? "certificateChanged" : "badCertificate")}\nSHA-256: ${print}`, [{ label: t("trust"), value: "yes" }, { label: t("cancel"), value: "" }], 1) !== "yes") return;
+        const print = (e.certificate.toUpperCase().match(/.{1,32}/g) ?? []).map(half => (half.match(/../g) ?? []).join(":")).join("\n");
+        if (await message(`${t(known ? "certificateChanged" : "badCertificate")}\nSHA-256:\n${print}`, [{ label: t("trust"), value: "yes" }, { label: t("cancel"), value: "" }], 1) !== "yes") return;
         chosen.certificate = e.certificate;
       } else if (e.message === "noTls") {
         if (await message(t("noTls"), [{ label: t("connectButton"), value: "yes" }, { label: t("cancel"), value: "" }], 1) !== "yes") return;
-        chosen.security = "none";
+        plain = true;
       } else {
         await message(errorText(e));
         chosen = await chooseServer();
@@ -197,8 +199,13 @@ async function confirmStop(): Promise<boolean> {
 }
 
 async function confirmOverwrite(name: string): Promise<Choice> {
-  const choices = [{ label: t("overwrite"), value: "yes" }, { label: t("overwriteAll"), value: "all" }, { label: t("skip"), value: "skip" }, { label: t("stop"), value: "stop" }];
-  return await message(t("askOverwrite", { name }), choices) as Choice;
+  const choices = [{ label: t("overwrite"), value: "yes" }, { label: t("overwriteAll"), value: "all" }, { label: t("skip"), value: "skip" }, { label: t("skipAll"), value: "skipAll" }, { label: t("stop"), value: "stop" }];
+  return await message(t("askOverwrite", { name: short(name) }), choices) as Choice;
+}
+
+// 転送の後に知らせること。多ければ始めだけ
+async function report(key: string, lines: string[]): Promise<void> {
+  if (lines.length) await message([t(key, { n: lines.length }), ...lines.slice(0, 5), ...(lines.length > 5 ? ["…"] : [])].join("\n"));
 }
 
 async function run(start: (transfer: Transfer) => Promise<Result>): Promise<void> {
@@ -219,11 +226,10 @@ async function run(start: (transfer: Transfer) => Promise<Result>): Promise<void
     if (session === s) await show(s, remote.path, remote.selected.map(item => item.name));
   }));
   const done = result as Result | null;
-  if (done?.failed.length) {
-    const lines = done.failed.slice(0, 5).map(({ name, error }) => `${name}: ${errorText(error).replace("\n", " ")}`);
-    await message([t("someFailed", { n: done.failed.length }), ...lines, ...(done.failed.length > lines.length ? ["…"] : [])].join("\n"));
-  }
-  if (done?.renamed) await message(t("renamed", { n: done.renamed }));
+  if (!done) return;
+  await report("someFailed", done.failed.map(({ name, error }) => `${short(name)}: ${t(error.message)} ${error.detail.slice(0, 60)}`));
+  await report("broken", done.broken.map(short));
+  await report("renamed", done.renamed.map(({ from, to }) => `${short(from)} → ${short(to)}`));
 }
 
 async function download(): Promise<void> {
@@ -304,8 +310,8 @@ async function remove(): Promise<void> {
   const items = active.selected;
   if (items.length === 0 || (active === remote ? !ready() : local.selected.some(item => item.path.endsWith(":")))) return;
   const pane = active;
-  const question = items.length === 1 ? t("deleteOne", { name: items[0].name }) : t("deleteMany", { n: items.length });
-  if (await message(question, [{ label: t("delete"), value: "yes" }, { label: t("cancel"), value: "" }]) !== "yes") return;
+  const question = items.length === 1 ? t("deleteOne", { name: short(items[0].name) }) : t("deleteMany", { n: items.length });
+  if (await message(question, [{ label: t("delete"), value: "yes" }, { label: t("cancel"), value: "" }], 1) !== "yes") return;
   if (pane === local) {
     const failed = (items as LocalItem[]).filter(item => !removeLocal(item.path, item.dir));
     refreshLocal();
@@ -361,12 +367,12 @@ interface Command { icon?: string; key?: string; off(): boolean; run(): void }
 const none = (): boolean => active.selected.length === 0;
 const commands: Record<string, Command> = {
   connect: { icon: "connect", key: "Ctrl+N", off: () => false, run: () => void connect() },
-  disconnect: { icon: "disconnect", off: () => session === null, run: () => void leave() },
+  disconnect: { icon: "disconnect", key: "Ctrl+Shift+D", off: () => session === null, run: () => void leave() },
   exit: { off: () => false, run: () => void quit() },
   upload: { icon: "upload", key: "Ctrl+U", off: () => !ready() || local.selected.length === 0, run: () => void upload() },
   download: { icon: "download", key: "Ctrl+D", off: () => !ready() || remote.selected.length === 0, run: () => void download() },
-  stop: { off: () => transfer === null, run: () => transfer?.stop() },
-  newFolder: { icon: "new-folder", off: () => active === remote && !ready(), run: () => void newFolder() },
+  stop: { key: "Esc", off: () => transfer === null, run: () => transfer?.stop() },
+  newFolder: { icon: "new-folder", key: "Ctrl+Shift+N", off: () => active === remote && !ready(), run: () => void newFolder() },
   rename: { key: "F2", off: () => active === local || !ready() || remote.selected.length !== 1, run: () => void rename() },
   delete: { icon: "delete", key: "Delete", off: () => none() || (active === remote && !ready()), run: () => void remove() },
   selectAll: { key: "Ctrl+A", off: () => active.items.length === 0, run: () => active.selectAll() },
@@ -445,7 +451,8 @@ function renderBar(): void {
   for (const name of TOOLS) if (name !== "-") $(`t-${name}`).classList.toggle("off", commands[name].off());
   $("s-state").textContent = state || (server ? t(server.security === "none" ? "connectedPlain" : "connected", { name: server.host }) : t("notConnected"));
   const { selected } = active;
-  const size = selected.reduce((sum, item) => sum + (item.size ?? 0), 0);
+  // まだ大きさを調べていないファイルがあれば、合計は出さない
+  const size = selected.every(item => item.dir || item.size !== null) ? selected.reduce((sum, item) => sum + (item.size ?? 0), 0) : 0;
   $("s-count").textContent = selected.length ? t("selected", { n: selected.length }) + (size ? ` (${formatSize(size)})` : "") : t("items", { n: active.items.length });
 }
 
@@ -454,7 +461,8 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
   if (busy.count > 0) return;
   if (menuKey(e.key)) return e.preventDefault();
   if ((e.target as HTMLElement).tagName === "K-FIELD") return;
-  const combo = `${e.ctrlKey ? "Ctrl+" : ""}${e.key.length === 1 ? e.key.toUpperCase() : e.key}`;
+  const key = e.key === "Escape" ? "Esc" : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+  const combo = `${e.ctrlKey ? "Ctrl+" : ""}${e.ctrlKey && e.shiftKey ? "Shift+" : ""}${key}`;
   const command = Object.values(commands).find(each => each.key === combo);
   if (command) {
     if (!command.off()) command.run();

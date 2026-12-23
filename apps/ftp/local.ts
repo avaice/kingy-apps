@@ -2,8 +2,8 @@
 import { os, t } from "./ui.ts";
 import type { Item } from "./names.ts";
 
-export const NAME_MAX = 32; // kernel/src/fat32.rs の NAME_LEN
-const PATH_MAX = 256; // UTF-8 のバイト数（kernel/src/syscall.rs の MAX_PATH）
+export const NAME_MAX = 255; // kernel/src/fat32.rs の NAME_LEN
+const PATH_MAX = 1024; // UTF-8 のバイト数（kernel/src/syscall.rs の MAX_PATH）
 export const FILE_MAX = 0xffffffff; // FAT32
 
 export interface LocalItem extends Item { path: string }

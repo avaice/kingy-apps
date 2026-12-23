@@ -1,5 +1,5 @@
 // FTP（RFC 959）と FTPS（RFC 4217）。データの接続は、いつもこちらからつなぐ（EPSV・PASV）
-import { decode, encode, isUtf8, parseList, type Charset, type Item } from "./names.ts";
+import { decode, decodeList, encode, isUtf8, parseList, type Charset, type Item } from "./names.ts";
 
 export interface Connection {
   read(): Promise<Uint8Array | null>;
@@ -114,10 +114,22 @@ export class Session {
     throw new FtpError(key);
   }
 
-  // 自動なら、UTF-8 で読めない文字が届いたときに Shift_JIS とみなす
   #text(bytes: Uint8Array): string {
-    if (this.#charset === "auto" && !isUtf8(bytes)) this.#charset = "shift_jis";
-    return decode(bytes, this.#charset);
+    const { charset } = this.login;
+    return decode(bytes, charset === "auto" ? (isUtf8(bytes) ? "utf-8" : "shift_jis") : charset);
+  }
+
+  // 自動なら、ファイル名に多いほうの文字コードで命令を送る
+  #listText(bytes: Uint8Array): string {
+    if (this.login.charset !== "auto") return this.#text(bytes);
+    const { text, charset } = decodeList(bytes);
+    if (charset !== null) this.#charset = charset;
+    return text;
+  }
+
+  // データの接続とのやりとり。止まったままなら、つなぎ直す
+  #flow<T>(work: Promise<T>): Promise<T> {
+    return this.#wait(work, REPLY_MS).catch(e => (e instanceof FtpError ? this.#lose(e.message) : Promise.reject(e)));
   }
 
   async #reply(limit = REPLY_MS): Promise<Reply> {
@@ -238,8 +250,9 @@ export class Session {
     return Number(numbers[5]) * 256 + Number(numbers[6]);
   }
 
-  // command でやりとりするデータの接続を開き、use に渡す。use が終わったら閉じて、終わりの返事を待つ
-  async #transfer(command: string, use: (data: Connection) => Promise<void>): Promise<void> {
+  // command でやりとりするデータの接続を開き、use に渡す。use が終わったら閉じて、終わりの返事を待つ。
+  // 長い転送の間に、命令の接続だけが切られることがある。whole が true（最後まで受け取った）なら、返事がなくてもよい
+  async #transfer(command: string, use: (data: Connection) => Promise<void>, whole = () => false): Promise<void> {
     const { host, security, certificate } = this.login;
     const port = await this.#address();
     // 返事に書かれた IP アドレスは、ルーターの内側のものだったりするので使わない
@@ -255,40 +268,47 @@ export class Session {
         if (security !== "none") await data.startTls({ host, certificate });
         await use(data);
       } catch (e) {
-        failure = e; // 理由は、終わりの返事に書かれている
+        failure = e; // FtpError でなければ、理由は終わりの返事に書かれている
       }
     } finally {
       data.close();
       this.#data = null;
     }
     const ending = await this.#reply(this.#stopped ? ABORT_MS : REPLY_MS).catch(e => {
-      if (this.#stopped) return null; // 返事がなければ、次に使うときにつなぎ直す
+      if (this.#stopped || failure instanceof FtpError || (failure === null && whole())) return null; // 次に使うときにつなぎ直す
       throw e;
     });
-    if (this.#stopped) throw new FtpError("stopped");
-    if (ending && ending.code >= 300) throw refusal(ending);
+    this.#check();
     if (failure instanceof FtpError) throw failure;
+    if (ending && ending.code >= 300) throw refusal(ending);
     if (failure) throw new FtpError("noData");
+  }
+
+  #check(): void {
+    if (this.#stopped) throw new FtpError("stopped");
   }
 
   // ---- 操作 ----
   list(path: string): Promise<Item[]> {
+    this.#stopped = false;
     return this.#inTurn(async () => {
+      this.#check(); // つなぎ直す間に中止した
       await this.#ask(`CWD ${path}`, "openFailed");
       const facts = this.#features.has("MLST") || this.#features.has("MLSD");
       let parts: Uint8Array[] = [];
-      this.#stopped = false;
       const receive = (): Promise<void> => {
         parts = [];
         return this.#transfer(facts ? "MLSD" : "LIST", async data => {
-          for (let part = await data.read(); part !== null; part = await data.read()) parts.push(part);
+          for (let part = await this.#flow(data.read()); part !== null; part = await this.#flow(data.read())) parts.push(part);
         });
       };
       await receive().catch(e => {
         if (!again(e)) throw e;
         return receive();
       });
-      return parseList(this.#text(new Uint8Array(await new Blob(parts).arrayBuffer())), facts);
+      const { items, unknown } = parseList(this.#listText(new Uint8Array(await new Blob(parts).arrayBuffer())), facts);
+      if (unknown !== null) throw new FtpError("badList", unknown);
+      return items;
     });
   }
 
@@ -296,25 +316,31 @@ export class Session {
     return this.#inTurn(async () => (await this.#send(`CWD ${path}`)).code < 300);
   }
 
-  // 届いた分を output に渡す
-  download(path: string, output: (part: Uint8Array) => Promise<void>): Promise<void> {
+  // 届いた分を output に渡す。size はファイルの大きさ（分からなければ 0）
+  download(path: string, size: number, output: (part: Uint8Array) => void): Promise<void> {
+    this.#stopped = false;
+    let got = 0;
     return this.#inTurn(async () => {
-      this.#stopped = false;
+      this.#check();
       await this.#transfer(`RETR ${path}`, async data => {
-        for (let part = await data.read(); part !== null && !this.#stopped; part = await data.read()) await output(part);
-      });
+        for (let part = await this.#flow(data.read()); part !== null && !this.#stopped; part = await this.#flow(data.read())) {
+          got += part.length;
+          output(part);
+        }
+      }, () => got > 0 && got === size);
     });
   }
 
   // input が返すものを、null になるまで送る
   upload(path: string, input: () => Uint8Array | null, sent: (bytes: number) => void): Promise<void> {
+    this.#stopped = false;
     return this.#inTurn(async () => {
-      this.#stopped = false;
+      this.#check();
       await this.#transfer(`STOR ${path}`, async data => {
         for (let chunk = input(); chunk !== null; chunk = input()) {
           for (let at = 0; at < chunk.length; at += PART) {
             const part = chunk.subarray(at, at + PART);
-            await data.write(part);
+            await this.#flow(data.write(part));
             if (this.#stopped) return;
             sent(part.length);
           }
@@ -327,6 +353,14 @@ export class Session {
   stop(): void {
     this.#stopped = true;
     this.#data?.close();
+  }
+
+  // ファイルの大きさ。分からなければ null
+  size(path: string): Promise<number | null> {
+    return this.#inTurn(async () => {
+      const { code, text } = await this.#send(`SIZE ${path}`);
+      return code === 213 && /^\d+$/.test(text) ? Number(text) : null;
+    });
   }
 
   createDir(path: string): Promise<void> {
