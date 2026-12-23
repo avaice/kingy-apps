@@ -1,0 +1,15 @@
+{
+  "size": [640, 440],
+  "steps": [
+    "wait 500",
+    "click #rename", "wait 200", "key Ctrl+a", "text Momo", "key Enter", "wait 200",
+    "click 20 100", "click #feed", "wait 1500",
+    "shot feed",
+    "wait 20000", "click #change", "wait 200",
+    "shot swim"
+  ],
+  "expect": [
+    {"text": "#name", "is": "Momo"},
+    {"file": "appdata/aquarium/tank.json", "is": "{\"name\":\"Momo\",\"born\":1767225600000,\"emptyAt\":1767303360000,\"dirtyAt\":1767830423780,\"eaten\":4}"}
+  ]
+}
