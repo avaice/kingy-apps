@@ -49,12 +49,12 @@ const LOST = ["connectionLost", "timeout"];
 export const lost = (e: unknown): boolean => e instanceof FtpError && LOST.includes(e.message);
 
 // データの接続だけの失敗。TLS のセッションの再開を求めるサーバーは、再開できなかった接続を断る。
-// 断られた接続でも再開のための情報は届くので、もう一度つなげば通る
+// 断られた接続でも再開のための情報は届くので、もう一度つなげば通る。つながらないとき（detail がない）は、やり直さない
 const NO_DATA = [425, 522];
-export const again = (e: unknown): boolean => e instanceof FtpError && e.message === "noData";
+export const again = (e: unknown): boolean => e instanceof FtpError && e.message === "noData" && e.detail !== "";
 
 function refusal({ code, text }: Reply): FtpError {
-  return new FtpError(NO_DATA.includes(code) ? "noData" : "refused", text);
+  return new FtpError(NO_DATA.includes(code) ? "noData" : "refused", text || String(code));
 }
 
 function connectError(e: unknown): FtpError {
