@@ -1,6 +1,6 @@
-import { drawFish, drawPellets, drop, place, step, type Point } from "./fish.ts";
-import { drawScene, forget, room } from "./scene.ts";
+import { drop, step, type Point } from "./fish.ts";
 import { changeWater, clean, create, dayOf, eat, fullness, hungry, leave, load, save, stage, type Tank, weak } from "./tank.ts";
+import { area, bubble, draw as drawView, lighten, ready } from "./view.ts";
 
 interface Progress extends HTMLElement { value: number }
 interface Choice { label: string; value: string }
@@ -11,16 +11,16 @@ declare const kingy: {
   dialog(options: { title?: string; text?: string; icon?: string; buttons: Choice[]; cancel?: number; field?: string }): Promise<{ button: string; text: string }>;
 };
 
-const PIXEL = 3; // 水槽の 1 画素の大きさ
-const FRAME = 1000 / 15;
+const BAR = 38;
+const FRAME = 1000 / 16;
+const HEAVY = 36; // 描いてから次に呼ばれるまでが、平均でこれより長ければ、描き方を軽くする
+const SETTLE = 8, MEASURE = 24; // 平均を取る前に捨てるコマ数と、平均を取るコマ数
 const REFRESH = 60 * 1000;
 const MURKS = 20; // 濁りの段階の数
 const HANDFUL = 3; // ボタンで落とす粒
 
 const { t } = kingy;
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
-const canvas = $("water") as HTMLCanvasElement;
-const c = canvas.getContext("2d") as CanvasRenderingContext2D;
 
 document.title = t("title");
 $("full-label").textContent = t("full");
@@ -60,10 +60,9 @@ function change(edit: (tank: Tank, now: number) => Tank): void {
 
 // ---- 操作 ----
 let pointer: Point | null = null;
-const space = () => room(canvas.width, canvas.height);
 
 function feed(): void {
-  for (let i = 0; i < HANDFUL; i++) drop((0.2 + Math.random() * 0.6) * canvas.width, space());
+  for (let i = 0; i < HANDFUL; i++) drop((0.2 + Math.random() * 0.6) * area.width);
 }
 
 async function rename(): Promise<void> {
@@ -75,38 +74,45 @@ async function rename(): Promise<void> {
   if (button === "ok" && name !== "") change(tank => ({ ...tank, name }));
 }
 
-const inTank = (e: MouseEvent): Point => ({ x: e.clientX / PIXEL, y: e.clientY / PIXEL });
+function refill(): void {
+  change(changeWater);
+  for (let i = 0; i < 4; i++) bubble((0.15 + Math.random() * 0.7) * area.width, area.height * 0.75, 4, 20);
+}
+
+const inTank = (e: MouseEvent): Point => ({ x: e.clientX, y: e.clientY });
 
 function listen(): void {
   $("feed").addEventListener("click", feed);
-  $("change").addEventListener("click", () => change(changeWater));
+  $("change").addEventListener("click", refill);
   $("rename").addEventListener("click", () => void rename());
   $("tank").addEventListener("mousedown", (e: MouseEvent) => {
-    if (e.button === 0) drop(inTank(e).x, space());
+    if (e.button === 0) drop(inTank(e).x);
   });
   $("tank").addEventListener("mousemove", (e: MouseEvent) => { pointer = inTank(e); });
   $("tank").addEventListener("mouseleave", () => { pointer = null; });
 }
 
 // ---- 描画 ----
-function resize(): void {
-  const width = Math.max(1, Math.ceil($("tank").clientWidth / PIXEL)), height = Math.max(1, Math.ceil($("tank").clientHeight / PIXEL));
-  if (canvas.width === width && canvas.height === height) return;
-  canvas.width = width;
-  canvas.height = height;
-  c.imageSmoothingEnabled = false; // 大きさを変えると元に戻る
-  forget();
-  canvas.style.width = `${width * PIXEL}px`;
-  canvas.style.height = `${height * PIXEL}px`;
-}
-
 let last = 0;
 let refreshed = 0;
 let murk = 0; // 見えている濁り。水を替えると少しずつ澄む
+let called = 0;
+let drawn = false; // 前の呼び出しで描いた
+let frames = 0, spent = 0;
+
+function measure(time: number): void {
+  if (++frames > SETTLE) spent += time;
+  if (frames < SETTLE + MEASURE) return;
+  if (spent / MEASURE > HEAVY) lighten();
+  frames = spent = 0;
+}
 
 function draw(now: number): void {
   requestAnimationFrame(draw);
-  if (now - last < FRAME) return;
+  if (drawn && ready()) measure(now - called);
+  called = now;
+  drawn = now - last >= FRAME;
+  if (!drawn) return;
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (now - refreshed >= REFRESH) {
@@ -115,14 +121,13 @@ function draw(now: number): void {
     render();
   }
 
-  const size = stage(tank), time = Date.now();
-  const { eaten, melted } = step(dt, space(), size, hungry(tank, time), weak(tank, time), pointer);
+  const size = stage(tank), time = Date.now(), hour = new Date().getHours();
+  const { eaten, melted } = step(dt, size, hungry(tank, time), weak(tank, time), pointer);
   if (eaten > 0) change(eat);
   for (let i = 0; i < melted; i++) change(leave);
 
   murk += Math.max(-dt / 2, Math.min(dt / 2, 1 - clean(tank, time) - murk));
-  const seen = Math.round(murk * MURKS) / MURKS;
-  drawScene(c, new Date().getHours(), now / 1000, seen, () => [...drawPellets(c, seen), drawFish(c, size, seen)]);
+  drawView(now, dt, hour < 6 || hour >= 18, size, Math.round(murk * MURKS) / MURKS);
 }
 
 // ---- 起動 ----
@@ -142,12 +147,10 @@ async function start(): Promise<void> {
   if (stored) render();
   else change(tank => tank);
   murk = 1 - clean(tank, Date.now());
-  resize();
-  place(space());
-  window.addEventListener("resize", resize);
   listen();
   refreshed = last = performance.now();
   requestAnimationFrame(draw);
 }
 
+window.resizeTo(area.width + window.outerWidth - window.innerWidth, area.height + BAR + window.outerHeight - window.innerHeight);
 void start();

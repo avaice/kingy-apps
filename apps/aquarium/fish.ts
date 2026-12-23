@@ -1,137 +1,151 @@
 // 金魚の泳ぎとえさ。長さは水槽の画素、時間は秒
-import { frame, type Rect, sprite, SWAY, tint, WAVES } from "./sprites.ts";
 
 export interface Point { x: number; y: number }
-export interface Room { width: number; top: number; floor: number } // 水面と砂の高さ
-interface Pellet extends Point { rest: number } // rest: 砂に落ちてからの時間
+export interface Pellet extends Point { floor: number; rest: number; sway: number } // floor: 落ちる所の高さ、rest: 砂に落ちてからの時間
+interface Turn { far: boolean; time: number } // far: 奥を向いて回る、time: 0〜1
 
-const SINK = 7;
+export const WIDTH = 720, HEIGHT = 450;
+export const SIZES = [0.5, 0.68, 0.86]; // 育ち具合ごとの大きさ
+const SURFACE = 24, FLOOR = 404;
+const LIPS = 100; // 体の中心から口まで
+const BODY = { left: 118, top: 78, bottom: 62 }; // 体の中心から、壁・水面・砂までにあける幅
+const SINK = 20;
 const MELT = 20; // 砂に落ちたえさが溶けるまで
 const PELLETS_MAX = 20;
-const REACH = 2.5;
-const CRUISE = 12, SLOW = 5, CHASE = 34;
+const CRUISE = 48, SLOW = 16, CHASE = 130;
+const NEAR = 14; // 目ざす所に着いたとみなす距離
 
 export const pellets: Pellet[] = [];
-export const fish = { x: 0, y: 0, right: false, turn: 1, wave: 0, speed: 0 }; // turn: 向きを変え終わると 1
+// 向きは right、回っている間は turn。away: -1(奥へ向かう)〜1(手前へ向かう)、near: 0(奥)〜1(手前)、phase: 尾の振り 0〜1、pitch: 下を向いた角度
+export const fish = { x: WIDTH / 2, y: 200, right: false, turn: null as Turn | null, away: 0, near: 1, phase: 0, pitch: 0 };
 
+const speed = { x: 0, y: 0 };
 let goal: Point | null = null;
+let depth = 0.5; // 目ざす奥行き
 let rest = 0; // 次に泳ぎ出すまで
 let chased: Pellet | null = null;
 
-const clamp = (n: number, min: number, max: number): number => Math.max(min, Math.min(Math.max(min, max), n));
+const clamp = (n: number, min: number, max: number): number => Math.max(min, Math.min(max, n));
+const between = (min: number, max: number): number => min + Math.random() * (max - min);
 
-export function drop(x: number, room: Room): boolean {
+export let flat = true; // 傾きと奥行きをなくす
+export function flatten(on: boolean): void {
+  flat = on;
+  fish.near = 1;
+  if (on) fish.pitch = 0;
+}
+
+export const scale = (stage: number): number => SIZES[stage] * (flat ? 1 : 0.86 + 0.14 * fish.near);
+
+export function drop(x: number): boolean {
   if (pellets.length >= PELLETS_MAX) return false;
-  pellets.push({ x: clamp(x, 2, room.width - 3), y: room.top, rest: 0 });
+  pellets.push({ x: clamp(x, 30, WIDTH - 30), y: SURFACE, floor: FLOOR + between(0, 16), rest: 0, sway: between(0, 6) });
   return true;
 }
 
-export function place(room: Room): void {
-  fish.x = room.width / 2;
-  fish.y = (room.top + room.floor) / 2;
+function sink(dt: number): number {
+  for (const p of pellets) {
+    if (p.y < p.floor) {
+      p.y = Math.min(p.floor, p.y + SINK * dt);
+      p.sway += dt * 1.8;
+      p.x = clamp(p.x + Math.sin(p.sway) * 5 * dt, 20, WIDTH - 20);
+    } else p.rest += dt;
+  }
+  const melted = pellets.filter(p => p.rest >= MELT);
+  for (const p of melted) pellets.splice(pellets.indexOf(p), 1);
+  return melted.length;
 }
 
-function face(right: boolean): void {
-  if (fish.right === right) return;
-  fish.right = right;
-  fish.turn = 0;
+// 体の中心から見た口の位置
+const mouth = (size: number, right: boolean): Point => ({ x: (right ? 1 : -1) * Math.cos(fish.pitch) * LIPS * size, y: Math.sin(fish.pitch) * LIPS * size });
+
+// 泳いで行く所と、そのとき下を向く角度
+function aim(size: number, right: boolean): { to: Point | null; pitch: number } {
+  if (!chased) return { to: goal, pitch: 0 };
+  // 砂の上のえさは、逆立ちするように食べる
+  const pitch = flat ? 0 : clamp((chased.y - FLOOR + 70 * size) / (70 * size), 0, 1) * 0.65;
+  const lips = mouth(size, right);
+  return { to: { x: chased.x - lips.x, y: chased.y - lips.y }, pitch };
 }
 
 // 1 コマ進める。食べた粒と、溶けた粒の数を返す
-export function step(dt: number, room: Room, stage: number, hungry: boolean, weak: boolean, pointer: Point | null): { eaten: number; melted: number } {
-  const { width, height, mouth } = sprite(stage);
-  const half = width / 2, lip = mouth - height / 2;
-  const result = { eaten: 0, melted: 0 };
-
-  for (const p of pellets) {
-    if (p.y < room.floor) p.y = Math.min(room.floor, p.y + SINK * dt);
-    else {
-      p.y = room.floor; // ウィンドウを縮めたときも砂の上に置く
-      p.rest += dt;
-    }
-    p.x = Math.min(p.x, room.width - 3);
-  }
-  for (let i = pellets.length - 1; i >= 0; i--) {
-    if (pellets[i].rest < MELT) continue;
-    pellets.splice(i, 1);
-    result.melted++;
-  }
+export function step(dt: number, stage: number, hungry: boolean, weak: boolean, pointer: Point | null): { eaten: number; melted: number } {
+  const result = { eaten: 0, melted: sink(dt) };
+  const size = scale(stage);
+  const low = { x: BODY.left * size, y: SURFACE + BODY.top * size }, high = { x: WIDTH - BODY.left * size, y: FLOOR - BODY.bottom * size };
 
   if (!hungry) chased = null;
   else if (chased === null || !pellets.includes(chased)) {
     const far = (p: Pellet): number => Math.hypot(p.x - fish.x, p.y - fish.y);
     chased = pellets.reduce<Pellet | null>((best, p) => (best && far(best) <= far(p) ? best : p), null);
-    if (chased) {
-      // 壁ぎわのえさは、壁のほうを向かないと口が届かない
-      const { x } = chased;
-      face(x < width ? false : x > room.width - width ? true : x > fish.x);
-      goal = null;
-      rest = 0;
-    }
+    if (chased) goal = null;
   }
-
-  const low = { x: half, y: room.top + height / 2 }, high = { x: room.width - half, y: room.floor - height / 2 };
-  let to = goal;
-  if (chased) {
-    to = { x: chased.x + (fish.right ? -half : half), y: Math.max(low.y, chased.y - lip) };
-  } else if (goal === null) {
+  if (!chased && !goal) {
     rest -= dt;
     if (rest <= 0) {
       const near = pointer && !weak && Math.random() < 0.5 ? pointer : null;
-      const x = near ? near.x : low.x + Math.random() * (high.x - low.x);
-      const y = near ? near.y : weak ? high.y : low.y + Math.random() * (high.y - low.y);
-      goal = to = { x: clamp(x, low.x, high.x), y: clamp(y, low.y, high.y) };
-      if (Math.abs(goal.x - fish.x) > 2) face(goal.x > fish.x);
+      const x = near ? near.x : between(low.x, high.x), y = near ? near.y : weak ? high.y : between(low.y, high.y);
+      goal = { x: clamp(x, low.x, high.x), y: clamp(y, low.y, high.y) };
+      depth = Math.random();
     }
-  } else goal.x = clamp(goal.x, low.x, high.x);
+  }
 
-  const before = fish.y;
+  // 向き。壁ぎわのえさは、壁のほうを向かないと口が届かない
+  const reach = (LIPS + BODY.left) * size;
+  let right = fish.right;
+  if (chased) right = chased.x < reach ? false : chased.x > WIDTH - reach ? true : Math.abs(chased.x - fish.x) > 30 * size ? chased.x > fish.x : right;
+  else if (goal && Math.abs(goal.x - fish.x) > NEAR) right = goal.x > fish.x;
+  const turning = right !== fish.right;
+  const beat = weak ? 0.5 : 0.65 + Math.hypot(speed.x, speed.y) / 70;
+  if (fish.turn) {
+    fish.turn.time += dt / (chased ? 0.6 : 0.95);
+    if (fish.turn.time >= 1) {
+      fish.turn = null;
+      fish.right = !fish.right;
+      fish.phase = 0;
+    }
+  } else {
+    // 尾の振りが一周してから回り始めると、つなぎ目が見えない
+    fish.phase += dt * (turning ? Math.max(beat, 2.5) : beat);
+    if (fish.phase >= 1) {
+      fish.phase %= 1;
+      if (turning) fish.turn = { far: Math.random() < 0.4, time: 0 };
+    }
+  }
+
+  const { to, pitch } = aim(size, right);
   const [dx, dy] = to ? [to.x - fish.x, to.y - fish.y] : [0, 0];
   const distance = Math.hypot(dx, dy);
   const top = chased ? CHASE : weak ? SLOW : CRUISE;
-  const wanted = Math.min(top, chased ? distance * 4 + SINK : distance * 2); // 沈むえさに追いつけるように、近くでも SINK より速く泳ぐ
-  fish.speed += clamp(wanted - fish.speed, -40 * dt, 40 * dt);
-  const move = Math.min(distance, fish.speed * dt);
-  if (distance > 0) {
-    fish.x += dx / distance * move;
-    fish.y += dy / distance * move;
-  }
-  fish.x = clamp(fish.x, low.x, high.x);
-  // えさを追って下がった所からは、泳いで上がる
-  fish.y = clamp(fish.y, low.y, Math.min(room.floor - lip, chased ? Infinity : Math.max(high.y, before)));
-  fish.turn = Math.min(1, fish.turn + dt * 4);
-  fish.wave += dt * (weak ? 3 : 5 + fish.speed * 0.3);
+  const wanted = Math.min(top, distance * (chased ? 4 : 1.2));
+  const vx = distance > 0 ? dx / distance * wanted : 0;
+  const vy = (distance > 0 ? dy / distance * wanted : 0) + (chased && chased.y < chased.floor ? SINK : 0); // 沈むえさに追いつけるようにする
+  // 後ろへは泳がない。回っている間は、向いているほうへゆっくり進む
+  const ahead = fish.turn ? Math.cos(Math.PI * fish.turn.time) : 1;
+  const facing = (fish.right ? 1 : -1) * ahead;
+  const forward = vx * facing > 0 || (chased && !turning) ? vx * Math.abs(ahead) : 0;
+  const ease = 1 - Math.exp(-dt * (chased ? 7 : 1.8));
+  speed.x += (forward - speed.x) * ease;
+  speed.y += (vy - speed.y) * ease;
+  fish.x = clamp(fish.x + speed.x * dt, Math.min(low.x, fish.x), Math.max(high.x, fish.x));
+  fish.y = clamp(fish.y + speed.y * dt, SURFACE + 20, FLOOR + 10);
 
-  if (chased) {
-    const lips = { x: fish.x + (fish.right ? half : -half), y: fish.y + lip };
-    if (Math.hypot(chased.x - lips.x, chased.y - lips.y) < REACH) {
+  const tilt = pitch > 0 && distance < 90 ? pitch : clamp(Math.atan2(speed.y, Math.abs(speed.x) + 30) * 0.7, -0.4, 0.4);
+  if (!flat) fish.pitch += (tilt - fish.pitch) * (1 - Math.exp(-dt * 5));
+  const drift = clamp((depth - fish.near) * 4, -1, 1);
+  fish.away += (drift - fish.away) * (1 - Math.exp(-dt * 1.5));
+  fish.near = clamp(fish.near + fish.away * Math.abs(speed.x) / CRUISE * 0.16 * dt, 0, 1);
+
+  if (chased && !fish.turn) {
+    const lips = mouth(size, fish.right);
+    if (Math.hypot(chased.x - fish.x - lips.x, chased.y - fish.y - lips.y) < 5 + 6 * size) {
       pellets.splice(pellets.indexOf(chased), 1);
       chased = null;
       result.eaten = 1;
     }
-  } else if (goal && distance < 1) {
+  } else if (goal && Math.abs(dx) < NEAR && Math.abs(dy) < NEAR) {
     goal = null;
-    rest = 1 + Math.random() * 3;
+    rest = between(0, 2.5);
   }
   return result;
-}
-
-export function drawFish(c: CanvasRenderingContext2D, stage: number, murk: number): Rect {
-  const { width, height } = sprite(stage);
-  const turning = fish.turn < 0.5;
-  const image = frame(stage, Math.floor(fish.wave) % WAVES, fish.right !== turning, murk);
-  // 向きを変える間は、横に縮めて振り向いたように見せる
-  const wide = Math.max(4, Math.round(width * Math.abs(fish.turn * 2 - 1)));
-  const rect = { x: Math.round(fish.x - wide / 2), y: Math.round(fish.y - height / 2) - SWAY, w: wide, h: height + 2 * SWAY };
-  c.drawImage(image, rect.x, rect.y, rect.w, rect.h);
-  return rect;
-}
-
-export function drawPellets(c: CanvasRenderingContext2D, murk: number): Rect[] {
-  c.fillStyle = tint("#7a3d12", murk);
-  return pellets.map(({ x, y }) => {
-    const rect = { x: Math.round(x) - 1, y: Math.round(y) - 1, w: 2, h: 2 };
-    c.fillRect(rect.x, rect.y, rect.w, rect.h);
-    return rect;
-  });
 }
