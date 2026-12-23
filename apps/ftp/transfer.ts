@@ -1,7 +1,7 @@
 // ファイルとフォルダの転送
 import { again, FtpError, lost, type Session } from "./ftp.ts";
 import type { Item } from "./names.ts";
-import { FILE_MAX, freeSpace, joinLocal, localName, parentLocal, tooLong, type LocalItem } from "./local.ts";
+import { baseLocal, FILE_MAX, freeSpace, joinLocal, localName, parentLocal, tooLong, type LocalItem } from "./local.ts";
 import { os } from "./ui.ts";
 
 const CHUNK = 1 << 18; // ファイルを一度に読み書きする大きさ
@@ -133,13 +133,13 @@ export class Transfer {
       let name = localName(item.name);
       for (let n = 2; taken.has(name.toLowerCase()); n++) name = localName(item.name, n);
       taken.add(name.toLowerCase());
-      if (name !== item.name) this.#result.renamed.push({ from: item.name, to: name });
       const task = { from: joinRemote(from, item.name), to: joinLocal(to, name), name: item.name, size: item.size ?? 0 };
       try {
         if (tooLong(task.to)) throw new FtpError("pathTooLong");
         if (item.dir) {
           const inside = await this.#session.list(task.from);
           if (os.readDir(task.to) === null && !os.createDir(task.to)) throw new FtpError("saveFailed");
+          this.#saved(task);
           await this.#collect(inside, task.from, task.to, tasks);
         } else {
           if (task.size > FILE_MAX) throw new FtpError("tooLarge");
@@ -155,7 +155,7 @@ export class Transfer {
   async #receive(task: Task): Promise<void> {
     const old = os.size(task.to) !== null;
     if (os.readDir(task.to) !== null) throw new FtpError("isFolder");
-    if (old && !await this.#allowed(task, task.to.slice(task.to.lastIndexOf("/") + 1))) return;
+    if (old && !await this.#allowed(task, baseLocal(task.to))) return;
     const path = old ? partName(task.to) : task.to;
     let parts: Uint8Array[] = [];
     let held = 0;
@@ -190,6 +190,13 @@ export class Transfer {
       os.remove(path);
       throw e;
     }
+    this.#saved(task);
+  }
+
+  // 保存できたものの名前が変わっていれば、結果に残す
+  #saved(task: Task): void {
+    const name = baseLocal(task.to);
+    if (name !== task.name) this.#result.renamed.push({ from: task.name, to: name });
   }
 
   // ---- アップロード ----

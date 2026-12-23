@@ -10,6 +10,7 @@ export interface LocalItem extends Item { path: string }
 
 export const joinLocal = (dir: string, name: string): string => (dir === "" ? name : `${dir}/${name}`);
 export const parentLocal = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+export const baseLocal = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
 // 読めなければ null。大きさは、見える分だけ後で調べる
 export function listLocal(dir: string): LocalItem[] | null {
