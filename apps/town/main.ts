@@ -1,0 +1,710 @@
+import { build, type Done, drags, plan, type Tool, undo as undoBuild } from "./build.ts";
+import * as saves from "./saves.ts";
+import { advance, budget, type Event as TownEvent, Fields, missing, PEOPLE, powerFor, REACH, refresh, trouble, workers } from "./sim.ts";
+import {
+  COAL, FACTORY, FIRE, generate, HOME, HOSPITAL, isLot, KINDS, MAX_LEVEL, NONE, PARK, RANKS, ROAD, SCHOOL, SHOP, SOLAR, TOWER, type Town, TREE_COST, WATER, WHEEL,
+} from "./town.ts";
+import { $, ask, busy, closeMenu, type List, make, menu, menuKey, type MenuItem, message, os, showMenu, type Slider, t } from "./ui.ts";
+import {
+  drive, lookFromMini, middle, moveBy, pointOf, type Point, redraw, redrawOver, redrawTiles, resize, reveal, setZoom, show, tileAt, view, ZOOMS,
+} from "./view.ts";
+
+const UNDO_MAX = 100;
+const SPEEDS = ["pause", "slow", "normal", "fast"] as const;
+const STEP_TIME = [0, 500, 200, 70]; // 1 つ進むまでの時間（ミリ秒）
+const TICK = 50, SAVE_EVERY = 30000, NEWS_TIME = 8000;
+
+// 道具と、選ぶキー
+const TOOLS: [tool: Tool, key: string][] = [
+  ["look", "V"], ["clear", "X"], [ROAD, "R"], [HOME, "H"], [SHOP, "C"], [FACTORY, "I"], [COAL, "P"], [SOLAR, "O"], [PARK, "K"], ["tree", "T"], [SCHOOL, "S"], [FIRE, "F"], [HOSPITAL, "M"], [WHEEL, "W"],
+  [TOWER, "Y"],
+];
+const idOf = (tool: Tool): string => (typeof tool === "number" ? KINDS[tool].id : tool);
+const rankOf = (tool: Tool): number => (typeof tool === "number" ? KINDS[tool].rank : 0);
+
+// ---- 状態 ----
+let town: Town;
+let fields: Fields;
+let path = "";
+let tool: Tool = "look";
+let speed = 1;
+let done: Done[] = [];
+let saved = 0; // 最後に保存した時刻
+let saveFailed = false;
+
+const number = (n: number): string => String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+$)/g, ",");
+const dollars = (n: number): string => `${Math.round(n) < 0 ? "-" : ""}$${number(n)}`;
+const signed = (n: number): string => `${n < 0 ? "" : "+"}${dollars(n)}`;
+const locked = (kind: Tool): boolean => rankOf(kind) > town.rank;
+
+// ---- 表示 ----
+function render(): void {
+  $("f-people").textContent = number(fields.people);
+  $("f-money").textContent = dollars(town.money);
+  $("f-money").className = town.money < 0 ? "minus" : "";
+  $("f-total").textContent = signed(budget(town, fields).total);
+  $("f-date").textContent = t("date", { y: Math.floor(town.month / 12) + 1, m: town.month % 12 + 1 });
+  $("s-name").textContent = `${saves.nameOf(path)}  ${t(RANKS[town.rank].id)}`;
+  for (const [kind, id] of [[HOME, "d-home"], [SHOP, "d-shop"], [FACTORY, "d-factory"]] as const) {
+    const want = Math.max(0, fields.demand[kind]);
+    $(id).style.width = `${Math.round(want * 100)}%`;
+  }
+  SPEEDS.forEach((id, i) => $(id).classList.toggle("on", i === speed));
+  $("undo").classList.toggle("off", done.length === 0);
+  $("zoomIn").classList.toggle("off", view.zoom === ZOOMS[ZOOMS.length - 1]);
+  $("zoomOut").classList.toggle("off", view.zoom === ZOOMS[0]);
+  $("smoke").classList.toggle("on", view.smoke);
+  for (const [kind] of TOOLS) {
+    const row = $(`t-${idOf(kind)}`);
+    row.classList.toggle("on", kind === tool);
+    row.classList.toggle("off", locked(kind));
+    row.lastElementChild!.textContent = priceOf(kind);
+  }
+  $("s-info").textContent = info();
+}
+
+function priceOf(kind: Tool): string {
+  if (kind === "look" || kind === "clear") return "";
+  if (locked(kind)) return t("needPeople", { n: number(RANKS[rankOf(kind)].people) });
+  return dollars(kind === "tree" ? TREE_COST : KINDS[kind].cost);
+}
+
+// 選んでいるマスの様子
+function describe(at: number): string {
+  if (at < 0) return "";
+  const i = town.origin[at], k = town.kind[i];
+  if (k === NONE) return t(["grass", "water", "tree"][town.terrain[i]]);
+  if (k === ROAD) return t(town.terrain[i] === WATER ? "bridge" : "road");
+  const parts = [t(KINDS[k].id)];
+  const level = town.level[i];
+  if (isLot(k)) {
+    parts.push(t("level", { n: level, max: MAX_LEVEL }));
+    if (level > 0) parts.push(k === HOME ? t("living", { n: PEOPLE[level] }) : t("working", { n: workers(k, level) }));
+  }
+  const why = trouble(town, fields, i);
+  const net = fields.nets[fields.net[i]];
+  if (KINDS[k].supply > 0 && net) parts.push(t("electric", { used: number(net.supply - net.spare), all: number(net.supply) }));
+  if (why && k !== PARK) parts.push(t(why === "smoke" ? "isSmoky" : why === "noPower" && net?.supply === 0 ? "noPlug" : why, { n: REACH }));
+  else if (isLot(k) && level < MAX_LEVEL) {
+    const need = missing(town, fields, i);
+    if (need.length > 0) parts.push(t("need", { list: need.map(id => t(id)).join(t("comma")) }));
+    else if (fields.demand[k] <= 0) parts.push(t("noDemand"));
+    else if (net.spare < powerFor(k, level + 1)) parts.push(t("noPower"));
+  }
+  return parts.join("   ");
+}
+
+function info(): string {
+  const made = view.plan;
+  if (made && made.tool !== "look" && (made.good.length > 0 || made.bad.length > 0)) {
+    const name = t(idOf(made.tool));
+    if (made.tool === "clear") return `${name}   ${drag !== null || anchor >= 0 ? t("tiles", { n: made.good.length }) : describe(view.cursor)}`;
+    if (made.poor) return `${name}   ${dollars(made.cost)}   ${t("poor")}`;
+    if (made.good.length > 0) return `${name}   ${drags(made.tool) ? `${t("tiles", { n: made.good.length })}   ` : ""}${dollars(made.cost)}`;
+    if (!drags(made.tool) || town.kind[made.bad[0]] === NONE) return `${name}   ${t("blocked")}`;
+  }
+  return describe(view.cursor);
+}
+
+let newsTimer = 0;
+function news(title: string, text = ""): void {
+  const box = $("news");
+  box.replaceChildren(make("b", "", title), ...(text === "" ? [] : [make("div", "", text)]));
+  box.className = "open";
+  clearTimeout(newsTimer);
+  newsTimer = window.setTimeout(() => { box.className = ""; }, NEWS_TIME);
+}
+
+function report(event: TownEvent): void {
+  if (event.type === "fire") return news(t("burned", { kind: t(KINDS[event.kind].id) }));
+  const { id, prize } = RANKS[event.rank];
+  const opened = TOOLS.filter(([kind]) => rankOf(kind) === event.rank).map(([kind]) => t(idOf(kind)));
+  news(t("ranked", { rank: t(id), prize: dollars(prize) }), opened.length > 0 ? t("unlocked", { list: opened.join(t("comma")) }) : "");
+}
+
+// ---- 時間 ----
+let last = performance.now(), rest = 0;
+
+function tick(): void {
+  const now = performance.now(), ms = Math.min(250, now - last); // 止まっていた間の分は進めない
+  last = now;
+  if (busy.count || menu.owner !== "") return;
+  if (speed > 0) {
+    rest += ms;
+    const changed: number[] = [], events: TownEvent[] = [], month = town.month;
+    let moved = false;
+    for (; rest >= STEP_TIME[speed]; rest -= STEP_TIME[speed]) {
+      events.push(...advance(town, fields, changed));
+      moved = true;
+    }
+    // 月が変わると、停電などの印がどこでも変わりうる
+    if (town.month !== month) changed.push(...signsChanged());
+    if (changed.length > 0) redrawTiles(changed);
+    if (moved) {
+      // 置けるかどうかは、資金と空いた区画で変わる
+      const made = view.plan;
+      if (made && made.tool !== "look" && (changed.length > 0 || town.month !== month)) replan();
+      render();
+    }
+    events.forEach(report);
+    drive(ms);
+  }
+  if (now - saved >= SAVE_EVERY) save();
+}
+
+let shown = ""; // 1 マス 1 文字の、描いてある印
+function signs(): string {
+  let out = "";
+  for (let i = 0; i < town.kind.length; i++) {
+    const k = town.kind[i];
+    out += k !== NONE && k !== ROAD && k !== PARK && town.origin[i] === i ? trouble(town, fields, i)?.[2] ?? "." : ".";
+  }
+  return out;
+}
+
+function signsChanged(): number[] {
+  const now = signs(), tiles: number[] = [];
+  for (let i = 0; i < now.length; i++) if (now[i] !== shown[i]) tiles.push(i);
+  shown = now;
+  return tiles;
+}
+
+function setSpeed(next: number): void {
+  speed = next;
+  rest = 0;
+  render();
+}
+
+let resume = 1; // 一時停止を解いたときの速さ
+function togglePause(): void {
+  if (speed > 0) {
+    resume = speed;
+    setSpeed(0);
+  } else setSpeed(resume);
+}
+
+// ---- 建設 ----
+let drag: { from: number; at: Point; pan: boolean; button: number } | null = null; // 押している所
+let anchor = -1; // キーで範囲を選び始めたマス
+
+// 置く所を調べ直す
+function replan(): void {
+  const { cursor } = view;
+  const from = drag && !drag.pan ? drag.from : anchor;
+  view.plan = cursor < 0 && from < 0 ? null : plan(town, tool, drags(tool) && from >= 0 ? from : cursor, cursor);
+  redrawOver();
+}
+
+function point(cursor: number): void {
+  if (cursor === view.cursor) return;
+  view.cursor = cursor;
+  replan();
+  $("s-info").textContent = info();
+}
+
+function changedByHand(): void {
+  refresh(town, fields);
+  shown = signs();
+  redraw();
+  replan();
+  render();
+}
+
+function place(): void {
+  const made = view.plan && build(town, view.plan);
+  anchor = -1;
+  if (!made) {
+    replan();
+    return render();
+  }
+  done.push(made);
+  if (done.length > UNDO_MAX) done.shift();
+  changedByHand();
+  if (!drags(tool)) view.plan = null; // 建てたばかりの所を、建てられない所として見せない
+  render();
+}
+
+function undo(): void {
+  const made = done.pop();
+  if (!made) return;
+  undoBuild(town, made);
+  changedByHand();
+}
+
+function pick(next: Tool): void {
+  if (locked(next)) return;
+  tool = next;
+  anchor = -1;
+  $("over").style.cursor = next === "look" ? "default" : "crosshair";
+  replan();
+  render();
+}
+
+// ---- 街の出し入れ ----
+function start(next: Town, file: string): void {
+  town = next;
+  path = file;
+  fields = new Fields(town.kind.length);
+  refresh(town, fields);
+  done = [];
+  drag = null;
+  anchor = -1;
+  rest = 0;
+  saved = performance.now();
+  saveFailed = false;
+  $("news").className = "";
+  show(town, fields);
+  shown = signs();
+  if (locked(tool)) tool = "look";
+  localStorage.setItem("last", path);
+  pick(tool);
+}
+
+function save(): boolean {
+  saved = performance.now();
+  const to = saves.save(town, path);
+  if (to === null) {
+    if (!saveFailed) news(t("saveFailed"));
+    saveFailed = true;
+    return false;
+  }
+  saveFailed = false;
+  if (to !== path) {
+    path = to;
+    localStorage.setItem("last", path);
+    render();
+  }
+  return true;
+}
+
+// いまの街を離れてよければ true
+async function settle(text = t("askLeave"), yes = t("leaveButton")): Promise<boolean> {
+  return save() || await message(text, [{ label: yes, value: "yes" }, { label: t("cancel"), value: "" }]) === "yes";
+}
+
+async function askName(title: string, name: string): Promise<string | null> {
+  for (let text = name; ;) {
+    const answer = await ask(title, t("nameText"), text);
+    if (answer === null) return null;
+    text = answer.trim();
+    if (saves.validName(text)) return text;
+    await message(t("badName"));
+  }
+}
+
+const seed = (): number => Math.floor(Math.random() * 2 ** 32);
+
+async function newTown(): Promise<void> {
+  const name = await askName(t("newTitle"), saves.nameOf(saves.freshPath(t("newName"))));
+  if (name === null || !(await settle())) return;
+  start(generate(seed()), saves.freshPath(name));
+  save();
+}
+
+async function renameTown(): Promise<void> {
+  const name = await askName(t("renameTitle"), saves.nameOf(path));
+  if (name === null || name === saves.nameOf(path)) return;
+  const to = saves.rename(town, path, name);
+  if (to === null) return void await message(t("renameFailed"));
+  if (to === "exists") return void await message(t("exists", { name }));
+  path = to;
+  localStorage.setItem("last", path);
+  render();
+}
+
+async function exit(): Promise<void> {
+  if (!(await settle(t("askExit"), t("exitButton")))) return;
+  leaving = true;
+  os.exit();
+}
+let leaving = false;
+
+// ---- ダイアログ ----
+let closeDialog: ((ok: boolean) => void) | null = null;
+
+function openDialog(id: string, decide: () => void | Promise<void>): void {
+  closeMenu();
+  busy.count++;
+  $(`${id}-veil`).className = "veil open";
+  closeDialog = ok => {
+    $(`${id}-veil`).className = "veil";
+    closeDialog = null;
+    (document.activeElement as HTMLElement | null)?.blur();
+    busy.count--;
+    if (ok) void decide();
+  };
+}
+
+const slider = $("tax") as Slider;
+
+function renderBudget(): void {
+  const tax = Number(slider.value), b = budget(town, fields, tax);
+  $("tax-value").textContent = `${tax}%`;
+  const rows = [["homes", b.homes], ["jobs", b.jobs], ["roads", -b.roads], ["power", -b.power], ["facilities", -b.facilities], ["total", b.total]] as const;
+  $("budget-rows").replaceChildren(...rows.map(([id, value]) => {
+    const row = make("div", "sum");
+    row.append(make("span", "", t(id)), make("b", value < 0 ? "minus" : "", dollars(value)));
+    return row;
+  }));
+}
+
+function openBudget(): void {
+  slider.value = town.tax;
+  renderBudget();
+  openDialog("budget", () => {
+    town.tax = Number(slider.value);
+    refresh(town, fields);
+    render();
+  });
+  slider.focus();
+}
+
+const townList = $("open-list") as List;
+let found: string[] = [];
+
+function fillList(select: number): void {
+  found = saves.list();
+  townList.replaceChildren(...found.map(file => make("k-item", "", saves.nameOf(file))));
+  townList.selected = Math.min(select, found.length - 1);
+  renderList();
+}
+
+function renderList(): void {
+  const file = found[townList.selected];
+  $("open-ok").toggleAttribute("disabled", file === undefined);
+  $("open-delete").toggleAttribute("disabled", file === undefined || file === path); // 開いている街は消せない
+}
+
+function openTown(): void {
+  save();
+  fillList(0);
+  townList.selected = Math.max(0, found.indexOf(path));
+  renderList();
+  openDialog("open", async () => {
+    const file = found[townList.selected];
+    if (file === undefined || file === path || !(await settle())) return;
+    const next = saves.load(file);
+    if (!next) return void await message(t("loadFailed"));
+    start(next, file);
+  });
+  townList.focus();
+}
+
+async function deleteTown(): Promise<void> {
+  const at = townList.selected, file = found[at];
+  if (file === undefined || file === path) return;
+  const answer = await message(t("askDelete", { name: saves.nameOf(file) }), [{ label: t("deleteButton"), value: "yes" }, { label: t("cancel"), value: "" }]);
+  if (answer === "yes" && !saves.remove(file)) await message(t("deleteFailed"));
+  fillList(at);
+  townList.focus();
+}
+
+$("budget-cap").textContent = t("budgetTitle");
+$("tax-label").textContent = t("tax");
+$("open-cap").textContent = t("openTitle");
+$("open-ok").textContent = t("openButton");
+$("open-delete").textContent = t("deleteButton");
+$("budget-ok").textContent = t("ok");
+for (const id of ["budget", "open"]) {
+  $(`${id}-cancel`).textContent = t("cancel");
+  for (const part of ["x", "cancel"]) $(`${id}-${part}`).addEventListener("click", () => closeDialog?.(false));
+  $(`${id}-ok`).addEventListener("click", () => {
+    if (!$(`${id}-ok`).hasAttribute("disabled")) closeDialog?.(true);
+  });
+}
+slider.addEventListener("input", renderBudget);
+townList.addEventListener("change", renderList);
+townList.addEventListener("open", () => closeDialog?.(true));
+$("open-delete").addEventListener("click", () => {
+  if (!$("open-delete").hasAttribute("disabled")) void deleteTown();
+});
+
+// ---- メニューとツールバー ----
+function zoomBy(by: number, p?: Point): void {
+  const next = ZOOMS[ZOOMS.indexOf(view.zoom) + by];
+  if (next === undefined) return;
+  setZoom(next, p);
+  render();
+}
+
+function toggleSmoke(): void {
+  view.smoke = !view.smoke;
+  redrawOver();
+  render();
+}
+
+function showTown(): void {
+  const cursor = view.cursor;
+  show(town, fields);
+  view.cursor = cursor;
+  replan();
+}
+
+const MENUS: Record<string, () => MenuItem[]> = {
+  game: () => [
+    { label: t("new"), key: "Ctrl+N", run: () => void newTown() },
+    { label: t("open"), key: "Ctrl+O", run: openTown },
+    { label: t("rename"), key: "F2", run: () => void renameTown() },
+    "-",
+    { label: t("budget"), key: "B", run: openBudget },
+    "-",
+    ...SPEEDS.map((id, i): MenuItem => ({ label: t(id), key: i === 0 ? "Space" : String(i), on: speed === i, run: () => (i === 0 ? togglePause() : setSpeed(i)) })),
+    "-",
+    { label: t("exit"), run: () => void exit() },
+  ],
+  buildMenu: () => [
+    { label: t("undo"), key: "Ctrl+Z", off: done.length === 0, run: undo },
+    "-",
+    ...TOOLS.map(([kind, key]): MenuItem => ({ label: t(idOf(kind)), key, on: kind === tool, off: locked(kind), run: () => pick(kind) })),
+  ],
+  view: () => [
+    { label: t("zoomIn"), key: "Ctrl++", off: view.zoom === ZOOMS[ZOOMS.length - 1], run: () => zoomBy(1) },
+    { label: t("zoomOut"), key: "Ctrl+-", off: view.zoom === ZOOMS[0], run: () => zoomBy(-1) },
+    { label: t("showTown"), key: "Home", run: showTown },
+    "-",
+    { label: t("smoke"), key: "L", on: view.smoke, run: toggleSmoke },
+  ],
+};
+
+for (const [id, items] of Object.entries(MENUS)) {
+  const button = make("div", "menu", t(id));
+  const drop = (): void => {
+    const { left, bottom } = button.getBoundingClientRect();
+    showMenu(left, bottom, items(), id);
+    button.classList.add("open");
+  };
+  button.addEventListener("mousedown", (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (busy.count) return;
+    if (menu.owner === id) closeMenu();
+    else drop();
+  });
+  button.addEventListener("mouseover", () => {
+    if (menu.owner !== "" && menu.owner !== id && !busy.count) drop();
+  });
+  $("menubar").append(button);
+}
+
+function icon(id: string): HTMLElement {
+  const image = make("img", "") as HTMLImageElement;
+  image.src = `icons/${id}.svg`;
+  image.width = image.height = 16;
+  image.alt = "";
+  return image;
+}
+
+function button(id: string, run: () => void): HTMLElement {
+  const e = make("div", "tool");
+  e.id = id;
+  e.title = t(id).replace("...", "");
+  e.append(icon(id));
+  e.addEventListener("click", () => {
+    if (!busy.count && !e.classList.contains("off")) run();
+  });
+  return e;
+}
+
+function figure(id: string, label = ""): HTMLElement {
+  const e = make("div", "figure", label);
+  const value = make("b", "");
+  value.id = id;
+  e.append(value);
+  return e;
+}
+
+const money = figure("f-money", t("money"));
+const total = make("small", "");
+total.id = "f-total";
+total.title = t("monthly");
+money.append(total);
+$("toolbar").append(
+  ...SPEEDS.map((id, i) => button(id, () => (i === 0 ? togglePause() : setSpeed(i)))), make("i", "sep"),
+  button("undo", undo), button("budget", openBudget), button("smoke", toggleSmoke), make("i", "sep"),
+  button("zoomOut", () => zoomBy(-1)), button("zoomIn", () => zoomBy(1)),
+  make("div", "fill"), figure("f-people", t("people")), money, figure("f-date"),
+);
+
+$("tools").append(...TOOLS.map(([kind, key]) => {
+  const row = make("div", "row");
+  row.id = `t-${idOf(kind)}`;
+  row.title = `${t(idOf(kind))} (${key})`;
+  row.append(icon(idOf(kind)), make("span", "", t(idOf(kind))), make("small", ""));
+  row.addEventListener("click", () => {
+    if (!busy.count) pick(kind);
+  });
+  return row;
+}));
+$("d-label").textContent = t("demand");
+
+// ---- マウス ----
+const surface = $("over");
+surface.addEventListener("mousedown", (e: MouseEvent) => {
+  e.preventDefault();
+  if (busy.count || menu.owner !== "") return;
+  if (drag) {
+    // 引いている途中で右ボタンを押したら、やめる
+    if (!drag.pan && e.button === 2) {
+      drag = null;
+      replan();
+      render();
+    }
+    return;
+  }
+  anchor = -1;
+  const at = pointOf(e), from = tileAt(at);
+  point(from);
+  const pan = tool === "look" || e.button !== 0;
+  if (!pan && from < 0) return;
+  drag = { from, at, pan, button: e.button };
+  replan();
+  render();
+});
+
+surface.addEventListener("contextmenu", (e: Event) => e.preventDefault());
+
+document.addEventListener("mousemove", (e: MouseEvent) => {
+  if (busy.count) return;
+  if (drag && e.buttons === 0) { // ウィンドウの外でボタンを離した
+    drag = null;
+    replan();
+    render();
+  }
+  const at = pointOf(e);
+  if (drag?.pan) {
+    moveBy(drag.at.x - at.x, drag.at.y - at.y);
+    drag.at = at;
+    return;
+  }
+  const on = e.target === surface;
+  // 街の外に出たら、最後にいたマスまでにする
+  if (drag) {
+    const next = tileAt(at);
+    if (next >= 0) point(next);
+  } else if (on) {
+    if (anchor < 0) point(tileAt(at));
+  } else if (anchor < 0 && $("side").contains(e.target as Node)) point(-1);
+});
+
+document.addEventListener("mouseup", (e: MouseEvent) => {
+  if (!drag || drag.button !== e.button) return;
+  const { pan } = drag;
+  if (!pan && !busy.count) {
+    replan();
+    drag = null;
+    return place();
+  }
+  drag = null;
+  replan();
+});
+
+surface.addEventListener("wheel", (e: WheelEvent) => {
+  e.preventDefault();
+  if (!busy.count && !drag) zoomBy(e.deltaY < 0 ? 1 : -1, pointOf(e));
+}, { passive: false });
+
+let seeking = false;
+$("mini").addEventListener("mousedown", (e: MouseEvent) => {
+  if (busy.count || e.button !== 0) return;
+  e.preventDefault();
+  seeking = true;
+  lookFromMini(e);
+});
+document.addEventListener("mousemove", (e: MouseEvent) => {
+  if (seeking) lookFromMini(e);
+});
+document.addEventListener("mouseup", () => { seeking = false; });
+
+// ---- キー ----
+// 矢印は画面で見た向き。Shift を押していれば範囲を広げる
+const ARROWS: Record<string, [u: number, v: number]> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+
+function walk(name: string, extend: boolean): void {
+  const { size } = town;
+  if (view.cursor < 0) return point(Math.max(0, middle()));
+  if (extend && anchor < 0 && drags(tool)) anchor = view.cursor;
+  if (!extend) anchor = -1;
+  const [u, v] = ARROWS[name];
+  const x = view.cursor % size + u, y = Math.floor(view.cursor / size) + v;
+  if (x < 0 || y < 0 || x >= size || y >= size) return;
+  point(y * size + x);
+  reveal(view.cursor);
+}
+
+const CTRL: Record<string, () => void> = {
+  n: () => void newTown(), o: openTown, z: undo, "+": () => zoomBy(1), "=": () => zoomBy(1), ";": () => zoomBy(1), "-": () => zoomBy(-1),
+};
+const KEYS: Record<string, () => void> = {
+  " ": togglePause, 1: () => setSpeed(1), 2: () => setSpeed(2), 3: () => setSpeed(3), b: openBudget, l: toggleSmoke, F2: () => void renameTown(), Home: showTown,
+  ...Object.fromEntries(TOOLS.map(([kind, name]) => [name.toLowerCase(), () => pick(kind)])),
+};
+
+function key(e: KeyboardEvent): boolean {
+  if (e.altKey) return false;
+  const name = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (e.ctrlKey) {
+    if (!Object.hasOwn(CTRL, name) || drag) return false;
+    CTRL[name]();
+    return true;
+  }
+  if (name === "Escape") {
+    if (drag || anchor >= 0) {
+      drag = null;
+      anchor = -1;
+      replan();
+      render();
+    } else pick("look");
+    return true;
+  }
+  if (drag) return false;
+  if (Object.hasOwn(ARROWS, name)) walk(name, e.shiftKey);
+  else if (name === "Enter") place();
+  else if (Object.hasOwn(KEYS, name)) KEYS[name]();
+  else return false;
+  return true;
+}
+
+document.addEventListener("keydown", (e: KeyboardEvent) => {
+  if (closeDialog && busy.count === 1) {
+    if (e.key === "Escape") closeDialog(false);
+    else if (e.key === "Enter" && (e.target as Element).tagName !== "K-BUTTON" && e.target !== townList) closeDialog(true);
+    return;
+  }
+  if (busy.count) return;
+  if (menu.owner !== "") {
+    if (menuKey(e.key)) e.preventDefault();
+    return;
+  }
+  if (key(e)) e.preventDefault();
+});
+
+// 閉じるボタン。保存できなければ聞く
+window.addEventListener("beforeunload", (e: Event) => {
+  if (leaving || save()) return;
+  e.preventDefault();
+  if (!busy.count) void exit();
+});
+window.addEventListener("resize", resize);
+
+// ---- 起動 ----
+function first(): void {
+  const last = localStorage.getItem("last");
+  for (const file of [...(last === null ? [] : [last]), ...saves.list()]) {
+    const next = saves.load(file);
+    if (next) return start(next, file);
+  }
+  start(generate(seed()), saves.freshPath(t("newName")));
+}
+
+document.title = t("title");
+if (os.argument === null) first();
+else {
+  const next = saves.load(os.argument);
+  if (next) start(next, os.argument);
+  else {
+    first();
+    void message(t("loadFailed"));
+  }
+}
+resize();
+setInterval(tick, TICK);
