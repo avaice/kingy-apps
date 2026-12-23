@@ -31,6 +31,7 @@ let queue: Picture[] = [];
 let scene: Scene = { time: "", stage: -1 }; // 描いている絵
 let coming = scene; // 読んでいる絵
 let since = 0;
+let dialogs = 0; // 開いているダイアログの数
 let every = 2; // 背景を何コマおきに再生するか
 let loop = 0; // 続けて再生できる背景のコマ数
 
@@ -85,8 +86,17 @@ export function touch(): void {
   since = Math.max(since, performance.now() + QUIET);
 }
 
+// ダイアログへの入力は分からないので、開いている間は絵を読まない
+export async function during<T>(dialog: Promise<T>): Promise<T> {
+  dialogs++;
+  const answer = await dialog;
+  dialogs--;
+  touch();
+  return answer;
+}
+
 function load(now: number): void {
-  if (queue.length === 0 && loaded.size === kept.size || now - since < LOAD_WAIT) return;
+  if (dialogs > 0 || queue.length === 0 && loaded.size === kept.size || now - since < LOAD_WAIT) return;
   since = now;
   for (const path of kept.keys()) loaded.add(path);
   const next = queue.shift();

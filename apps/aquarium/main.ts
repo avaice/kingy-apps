@@ -1,6 +1,6 @@
 import { drop, step, type Point } from "./fish.ts";
 import { changeWater, clean, create, dayOf, eat, fullness, hungry, leave, load, save, stage, type Tank, weak } from "./tank.ts";
-import { area, bubble, draw as drawView, lighten, ready, seen, touch } from "./view.ts";
+import { area, bubble, draw as drawView, during, lighten, ready, seen, touch } from "./view.ts";
 
 interface Progress extends HTMLElement { value: number }
 interface Choice { label: string; value: string }
@@ -54,7 +54,7 @@ function change(edit: (tank: Tank, now: number) => Tank): void {
   tank = edit(tank, Date.now());
   render();
   const ok = save(tank);
-  if (!ok && !unsaved) void kingy.dialog({ title: t("title"), text: t("saveFailed"), icon: "warning", buttons: [{ label: t("ok"), value: "" }] });
+  if (!ok && !unsaved) void during(kingy.dialog({ title: t("title"), text: t("saveFailed"), icon: "warning", buttons: [{ label: t("ok"), value: "" }] }));
   unsaved = !ok;
 }
 
@@ -66,10 +66,10 @@ function feed(): void {
 }
 
 async function rename(): Promise<void> {
-  const { button, text } = await kingy.dialog({
+  const { button, text } = await during(kingy.dialog({
     title: t("renameTitle"), text: t("name"), field: tank.name,
     buttons: [{ label: t("ok"), value: "ok" }, { label: t("cancel"), value: "" }],
-  });
+  }));
   const name = text.trim();
   if (button === "ok" && name !== "") change(tank => ({ ...tank, name }));
 }
