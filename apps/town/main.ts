@@ -68,7 +68,7 @@ function render(): void {
     row.classList.toggle("off", locked(kind));
     row.lastElementChild!.textContent = priceOf(kind);
   }
-  $("s-info").textContent = info();
+  showInfo();
 }
 
 function priceOf(kind: Tool): string {
@@ -90,13 +90,8 @@ function describe(at: number): string {
   const level = town.level[i];
   if (isLot(k)) {
     parts.push(t("level", { n: level, max: MAX_LEVEL }));
-    if (k === HOME && level > 0) {
-      const rated = t("rated", { n: Math.round(fields.mood.homes[i]) }), why = trouble(town, fields, i);
-      const upset = why === null || why === "unhappy" ? complaints(town, fields, i).slice(0, 2) : [];
-      // 不満があれば、狭くても読めるように、ほかは省く
-      if (upset.length > 0) return [...parts, rated, t("upset", { list: upset.map(part => t(part)).join(t("comma")) })].join("   ");
-      parts.push(t("living", { n: PEOPLE[level] }), rated);
-    } else if (level > 0) parts.push(t("working", { n: workers(k, level) }));
+    if (k === HOME && level > 0) parts.push(t("living", { n: PEOPLE[level] }), t("rated", { n: Math.round(fields.mood.homes[i]) }));
+    else if (level > 0) parts.push(t("working", { n: workers(k, level) }));
   }
   if (KINDS[k].room > 0) parts.push(t("served", { n: number(fields.served[i]), max: number(KINDS[k].room) }));
   if (k === SUBWAY) parts.push(t("load", { n: number(fields.load[i]), max: number(roomOf(town, i)) }));
@@ -113,6 +108,19 @@ function describe(at: number): string {
     else if (net.spare < powerFor(k, level + 1)) parts.push(t("noPower"));
   }
   return parts.join("   ");
+}
+
+// 選んでいる住宅の不満。長くなるので、ステータスバーではなく街の上に出す
+function showUpset(): void {
+  const i = view.cursor < 0 ? -1 : town.origin[view.cursor];
+  const list = i >= 0 && town.kind[i] === HOME && town.level[i] > 0 ? complaints(town, fields, i) : [];
+  $("upset").className = list.length > 0 ? "open" : "";
+  $("upset").textContent = t("upset", { list: list.map(part => t(part)).join(t("comma")) });
+}
+
+function showInfo(): void {
+  $("s-info").textContent = info();
+  showUpset();
 }
 
 function info(): string {
@@ -224,7 +232,7 @@ function point(cursor: number): void {
   if (cursor === view.cursor) return;
   view.cursor = cursor;
   replan();
-  $("s-info").textContent = info();
+  showInfo();
 }
 
 function changedByHand(): void {
