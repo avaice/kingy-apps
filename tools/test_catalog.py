@@ -4,6 +4,7 @@ import http.server
 import json
 import os
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -196,6 +197,26 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual((catalog["a"]["build"], tags), (2, ["a-2"]))
         self.key = ""
         self.assert_stops("CATALOG_KEY がありません")
+
+    def test_server_runs_during_the_test(self):
+        self.app("a")
+        self.write("apps/a/test/server.py", """import http.server
+server = http.server.HTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler)
+open("port", "w").write(str(server.server_port))
+print("ready", flush=True)
+server.serve_forever()
+""")
+        self.write("build/tools/apprun", """#!/usr/bin/env python3
+import socket
+socket.create_connection(("127.0.0.1", int(open("port").read())))
+""")
+        (self.root / "build/tools/apprun").chmod(0o755)
+        result = self.run_tool("test", "a")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with self.assertRaises(ConnectionRefusedError):
+            socket.create_connection(("127.0.0.1", int((self.root / "port").read_text())))
+        self.write("apps/a/test/server.py", "")
+        self.assertIn("を動かせません", self.run_tool("test", "a").stderr)
 
     def test_check(self):
         self.app("good")

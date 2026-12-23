@@ -10,6 +10,7 @@
 plan と sign には、環境変数 CATALOG_KEY に署名の秘密鍵（PEM）が要る
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -144,9 +145,26 @@ def stage(app):
     return target
 
 
+@contextlib.contextmanager
+def test_server(folder):
+    """test/server.py があれば、そのあいだ動かす。準備ができると 1 行出力する"""
+    script = folder / "test/server.py"
+    if not script.is_file():
+        yield
+        return
+    with subprocess.Popen([sys.executable, script], stdout=subprocess.PIPE) as process:
+        try:
+            if not process.stdout.readline():
+                raise Error(f"{script} を動かせません")
+            yield
+        finally:
+            process.kill()
+
+
 def run_test(app):
     print(f"test: {app}", flush=True)
-    result = subprocess.run([TOOLS / "apprun", stage(app), "--test", "--out", (OUT / "test" / app).resolve()])
+    with test_server(APPS / app):
+        result = subprocess.run([TOOLS / "apprun", stage(app), "--test", "--out", (OUT / "test" / app).resolve()])
     if result.returncode != 0:  # 期待値がない（77）のも不合格
         raise Error(f"{app}: テストに通りません（終了コード {result.returncode}）")
 
