@@ -1,0 +1,8 @@
+{
+  "title": "Goldfish Tank",
+  "day": "Day {n}", "full": "Food:", "water": "Water:",
+  "rename": "Rename...", "change": "Change Water", "feed": "Feed",
+  "renameTitle": "Rename", "name": "Name:", "ok": "OK", "cancel": "Cancel",
+  "loadFailed": "Could not read the goldfish data", "restart": "Start Over", "exit": "Exit",
+  "saveFailed": "Could not save"
+}

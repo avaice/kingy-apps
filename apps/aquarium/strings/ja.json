@@ -1,0 +1,8 @@
+{
+  "title": "金魚の水槽",
+  "day": "{n} 日目", "full": "おなか:", "water": "水:",
+  "rename": "名前の変更...", "change": "水を替える", "feed": "えさをやる",
+  "renameTitle": "名前の変更", "name": "名前:", "ok": "OK", "cancel": "キャンセル",
+  "loadFailed": "金魚の記録を読み込めませんでした", "restart": "新しく飼う", "exit": "終了",
+  "saveFailed": "保存できませんでした"
+}

@@ -1,0 +1,7 @@
+{
+  "name": { "en": "Goldfish Tank", "ja": "金魚の水槽" },
+  "icon": "icon.png",
+  "small_icon": "small_icon.png",
+  "permissions": ["Read", "Write"],
+  "resizable": false
+}
