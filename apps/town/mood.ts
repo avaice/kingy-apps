@@ -1,7 +1,7 @@
 // 市民の評価と、地域の差
 import { type Fields, PEOPLE, workers } from "./sim.ts";
 import { FAR_JOB } from "./traffic.ts";
-import { BIT_FIRE, BIT_PARK, FIRE, HOME, HOSPITAL, KINDS, SCHOOL, SHOP, type Town } from "./town.ts";
+import { BIT_FIRE, BIT_PARK, FIRE, HOME, HOSPITAL, KINDS, MONUMENTS, SCHOOL, SHOP, type Town } from "./town.ts";
 
 const PARTS = ["commute", "shopping", "nature", "education", "health", "safety"] as const;
 export type Part = typeof PARTS[number];
@@ -9,6 +9,7 @@ const WEIGHTS: Record<Part, number> = { commute: 36, shopping: 12, nature: 16, e
 // 建てられるようになるまでは、求められない
 const RANK: Partial<Record<Part, number>> = { education: KINDS[SCHOOL].rank, health: KINDS[HOSPITAL].rank, safety: KINDS[FIRE].rank };
 export const FAIR = 65; // これより高い支持率の街には、人が集まる
+const PRIDE = 3; // 名所 1 種類ごとに上がる支持率
 const TAX_HATE = 3; // 税率が 9% から 1% 上がるごとに下がる評価
 const NEAR_JOB = 12; // 仕事までの遠さ。これより近ければ満点で、FAR_JOB なら 0
 const SHOP_REACH = 6, SHOPS_WANTED = 0.12; // 買い物に行くマス数と、近くの住民 1 人あたりに要る店員
@@ -27,6 +28,7 @@ export interface Mood {
   gap: number;
   gapLoss: number; // 地域の差と税率で下がった評価
   taxLoss: number;
+  pride: number; // 名所で上がった支持率
   best: number; // いちばん評価の高い地域と低い地域にある家。地域が 1 つなら -1
   worst: number;
   parts: { part: Part; score: number }[]; // 0〜1
@@ -125,9 +127,10 @@ export function rate(town: Town, f: Fields): Mood {
   const some = ranked.length > 1;
   const low = some ? quarter(ranked) : rating, high = some ? quarter(ranked.slice().reverse()) : rating;
   const gap = high - low, gapLoss = Math.max(0, gap - GAP_FREE) * 0.5;
+  const pride = PRIDE * MONUMENTS.filter(k => kind.some((other, i) => other === k && f.powered[i])).length;
   return {
-    approval: Math.max(0, rating - gapLoss),
-    rating, high, low, gap, gapLoss, taxLoss: (town.tax - 9) * TAX_HATE, homes, score: look,
+    approval: Math.max(0, Math.min(100, rating - gapLoss + pride)),
+    rating, high, low, gap, gapLoss, taxLoss: (town.tax - 9) * TAX_HATE, pride, homes, score: look,
     best: some ? ranked[ranked.length - 1].home : -1,
     worst: some ? ranked[0].home : -1,
     parts: parts.map((part, p) => ({ part, score: people > 0 ? sumsOf[p] / people : 0 })),

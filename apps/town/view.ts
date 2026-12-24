@@ -92,14 +92,12 @@ function row(s: number, from: number, to: number, run: (i: number, x: number) =>
 // 大きな建物は、真ん中の列で描くと前後が正しくなる
 function objects(s: number, from: number, to: number, run: (sprite: Sprite, x: number, s: number) => void): void {
   const { kind } = view.town;
-  row(s - 1, from - 1, to + 1, (i, x) => {
-    const sprite = objectOf(i);
-    if (sprite && KINDS[kind[i]].size === 2) run(sprite, x, s - 1);
-  });
-  row(s, from, to, (i, x) => {
-    const sprite = objectOf(i);
-    if (sprite && KINDS[kind[i]].size === 1) run(sprite, x, s);
-  });
+  for (const n of [3, 2, 1]) {
+    row(s - n + 1, from - n + 1, to + n - 1, (i, x) => {
+      const sprite = objectOf(i);
+      if (sprite && KINDS[kind[i]].size === n) run(sprite, x, s - n + 1);
+    });
+  }
 }
 
 // 画面の r の範囲を、c の左上に描く
@@ -126,7 +124,7 @@ function drawTown(c: CanvasRenderingContext2D, r: Rect): void {
     });
   }
   const signs: [Sprite, number, number][] = [];
-  for (let s = first - 1; s <= Math.min(last + 1, bottom + TALLEST / HALF_H); s++) {
+  for (let s = first - 1; s <= Math.min(last + 2, bottom + TALLEST / HALF_H); s++) {
     if (s < 0) continue;
     objects(s, from, to, (sprite, x, s) => put(sprite, x, s));
     row(s, from, to, (i, x) => {
@@ -218,7 +216,7 @@ function drawCars(): void {
     draft.drawImage(sprite.image, x + sprite.x - r.x, y + sprite.y - r.y);
     // 手前の建物で隠す
     const from = Math.floor((r.x - o.x) / w) - 1, to = Math.ceil((r.x + r.w - o.x) / w) + 1;
-    const start = Math.floor(u) + Math.floor(v) + 1, last = Math.min(2 * town.size - 1, (r.y + r.h - o.y + TALLEST * scale()) / h);
+    const start = Math.floor(u) + Math.floor(v) + 1, last = Math.min(2 * town.size, (r.y + r.h - o.y + TALLEST * scale()) / h);
     for (let s = start; s <= last; s++) {
       objects(s, from, to, (thing, tx, ts) => {
         if (o.y + ts * h + thing.y >= r.y + r.h) return;
