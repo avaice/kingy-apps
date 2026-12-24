@@ -256,6 +256,7 @@ def fetch_external(app, source):
             for mirror in mirrors(app, path.name):
                 with contextlib.suppress(Error):
                     download_package(mirror, path, package["sha256"])
+                    print(f"::warning::{app}: 写したものを使います（{error}）")
                     break
             else:
                 raise error

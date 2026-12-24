@@ -285,6 +285,7 @@ socket.create_connection(("127.0.0.1", int(open("port").read())))
         self.releases = {copy: kpkg("game", "x86"), "/o/r/releases/download/game-2/game_x86.kpkg": kpkg("game", "x86", b"2")}
         result = self.run_tool("test", "game")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::warning::game", result.stdout)
         catalog, tags = self.publish("--initial")
         self.assertEqual((catalog["game"]["packages"]["x86"]["sha256"], tags), (first["game"]["packages"]["x86"]["sha256"], ["game-3"]))
         del self.releases[copy]
