@@ -2,7 +2,8 @@
 import type { Plan } from "./build.ts";
 import { type Fields, trouble, within } from "./sim.ts";
 import { building, car, emptyLot, grassTile, HALF_H, HALF_W, roadTile, setScale, sign, type Sprite, TALLEST, trees, waterTile, ZONE } from "./sprites.ts";
-import { FACTORY, HOME, isLot, KINDS, neighbors, NONE, PARK, ROAD, SHOP, type Town, TREE, WATER } from "./town.ts";
+import { AVENUE, FACTORY, HOME, isLot, isRoad, KINDS, neighbors, NONE, PARK, ROAD, SHOP, type Town, TREE, WATER } from "./town.ts";
+import { crowd, delay } from "./traffic.ts";
 import { $ } from "./ui.ts";
 
 const map = $("map") as HTMLCanvasElement;
@@ -19,6 +20,14 @@ const OUTSIDE = "#d4d4d4", GRASS_COLOR = "#a3cf8b";
 export interface Point { x: number; y: number }
 interface Rect { x: number; y: number; w: number; h: number }
 
+export type Overlay = "" | "smoke" | "traffic" | "mood";
+// 重ねる色。下限の低い順
+export const SCALES: Record<Exclude<Overlay, "">, [from: number, color: string][]> = {
+  smoke: [[8, "#ded0e4"], [15, "#c3a2cf"], [25, "#a06ab0"], [40, "#783a8c"]],
+  traffic: [[0, "#58b06a"], [0.5, "#e8c84a"], [1, "#ea8a34"], [1.5, "#d0382a"]],
+  mood: [[0, "#d0382a"], [30, "#ea8a34"], [45, "#e8c84a"], [60, "#9acb62"], [75, "#3f9f55"]],
+};
+
 export const view = {
   town: null as unknown as Town,
   fields: null as unknown as Fields,
@@ -26,7 +35,7 @@ export const view = {
   center: { x: 0, y: 0 } as Point, // 画面の中央に来る所（拡大率 1 の画素）
   plan: null as Plan | null, // 建てようとしているもの
   cursor: -1, // 選んでいるマス
-  smoke: false, // 公害を表示するか
+  overlay: "" as Overlay, // 街に重ねて見せるもの
 };
 
 const scale = (): number => view.zoom * devicePixelRatio;
@@ -51,7 +60,7 @@ function links(i: number, joined: (n: number) => boolean): number {
 // ---- 街 ----
 function groundOf(i: number): Sprite | null {
   const { terrain, kind, level } = view.town;
-  if (kind[i] === ROAD) return roadTile(links(i, n => kind[n] === ROAD), terrain[i] === WATER);
+  if (isRoad(kind[i])) return roadTile(links(i, n => isRoad(kind[n])), terrain[i] === WATER, kind[i] === AVENUE);
   if (terrain[i] === WATER) return waterTile(seed(i), links(i, n => terrain[n] !== WATER));
   if (isLot(kind[i]) && level[i] === 0) return emptyLot(kind[i]);
   return seed(i) % 3 === 0 ? null : grassTile(seed(i));
@@ -69,7 +78,7 @@ function objectOf(i: number): Sprite | null {
 function findObject(i: number): Sprite | null {
   const { terrain, kind, level, origin } = view.town;
   if (kind[i] === NONE) return terrain[i] === TREE ? trees(seed(i)) : null;
-  if (kind[i] === ROAD || origin[i] !== i || isLot(kind[i]) && level[i] === 0) return null;
+  if (isRoad(kind[i]) || origin[i] !== i || isLot(kind[i]) && level[i] === 0) return null;
   return building(kind[i], level[i], seed(i));
 }
 
@@ -121,7 +130,7 @@ function drawTown(c: CanvasRenderingContext2D, r: Rect): void {
     if (s < 0) continue;
     objects(s, from, to, (sprite, x, s) => put(sprite, x, s));
     row(s, from, to, (i, x) => {
-      if (town.kind[i] === NONE || town.kind[i] === ROAD || town.kind[i] === PARK || town.origin[i] !== i) return;
+      if (town.kind[i] === NONE || isRoad(town.kind[i]) || town.kind[i] === PARK || town.origin[i] !== i) return;
       const why = trouble(town, fields, i);
       if (why) signs.push([sign(why), x, s + KINDS[town.kind[i]].size]);
     });
@@ -149,12 +158,14 @@ function lane(tile: number, way: number): Point {
 }
 
 function turn(car: Car): boolean {
-  const { size, kind } = view.town;
-  if (kind[car.to] !== ROAD) return false;
-  const ways = neighbors(size, car.to).filter(n => kind[n] === ROAD);
-  const forward = ways.filter(n => n !== car.at);
-  const next = (forward.length > 0 ? forward : ways)[Math.floor(chance() * (forward.length || ways.length))];
-  if (next === undefined) return false;
+  const { fields, town: { size, kind } } = view;
+  if (!isRoad(kind[car.to])) return false;
+  const ways = neighbors(size, car.to).filter(n => isRoad(kind[n]));
+  if (ways.length === 0) return false;
+  const forward = ways.filter(n => n !== car.at), open = forward.length > 0 ? forward : ways;
+  // 人の多い道ほど選ばれる
+  let left = chance() * open.reduce((sum, n) => sum + 5 + fields.load[n], 0);
+  const next = open.find(n => (left -= 5 + fields.load[n]) < 0) ?? open[0];
   car.from = lane(car.to, car.way);
   car.way = next - car.to;
   car.at = car.to;
@@ -168,9 +179,9 @@ function traffic(): void {
   const { town, fields } = view;
   const count = Math.min(CAR_MAX, Math.floor(fields.people / 20));
   if (cars.length > count) cars.length = count;
-  for (let tries = 0; cars.length < count && tries < 40; tries++) {
+  for (let tries = 0; cars.length < count && tries < 60; tries++) {
     const at = Math.floor(chance() * town.kind.length);
-    if (town.kind[at] !== ROAD) continue;
+    if (!isRoad(town.kind[at]) || chance() > 0.1 + crowd(town, fields, at)) continue;
     const car: Car = { from: { x: 0, y: 0 }, at: -1, to: at, way: 1, step: 0, color: Math.floor(chance() * 6), drawn: null };
     if (turn(car)) cars.push(car);
   }
@@ -221,7 +232,7 @@ function drawCars(): void {
 }
 
 export function drive(ms: number): void {
-  for (const it of cars) it.step += ms / 1000 * CAR_SPEED;
+  for (const it of cars) it.step += ms / 1000 * CAR_SPEED / delay(view.town, view.fields, it.to);
   cars = cars.filter(it => {
     if (it.step < 1 || turn(it)) return true;
     erase(it);
@@ -252,15 +263,28 @@ function diamonds(tiles: Iterable<number>, fill: string, stroke = ""): void {
   top.stroke();
 }
 
+// 重ねて見せる値。見せるものがなければ -1
+function amount(i: number): number {
+  const { town, fields, overlay } = view;
+  if (overlay === "smoke") return fields.smoke[i];
+  if (overlay === "traffic") return fields.load[i] > 0 ? crowd(town, fields, i) : -1;
+  return town.kind[i] === HOME && town.level[i] > 0 ? fields.mood.homes[i] : -1;
+}
+
 function drawOver(): void {
   const { town, fields } = view, made = view.plan;
   top.clearRect(0, 0, over.width, over.height);
-  if (view.smoke) {
-    for (const [from, to, color] of [[8, 15, "rgba(150,90,170,0.2)"], [15, 25, "rgba(150,90,170,0.35)"], [25, 40, "rgba(140,70,160,0.5)"], [40, Infinity, "rgba(120,40,140,0.68)"]] as [number, number, string][]) {
-      const tiles: number[] = [];
-      for (let i = 0; i < fields.smoke.length; i++) if (fields.smoke[i] >= from && fields.smoke[i] < to) tiles.push(i);
-      diamonds(tiles, color);
+  if (view.overlay !== "") {
+    const scale = SCALES[view.overlay], tiles = scale.map((): number[] => []);
+    for (let i = 0; i < town.kind.length; i++) {
+      const value = amount(i);
+      let at = scale.length - 1;
+      while (at >= 0 && !(value >= scale[at][0])) at--;
+      if (at >= 0) tiles[at].push(i);
     }
+    top.globalAlpha = 0.65;
+    tiles.forEach((list, at) => diamonds(list, scale[at][1]));
+    top.globalAlpha = 1;
   }
   if (made && typeof made.tool === "number" && KINDS[made.tool].radius > 0) {
     // いま届いている所と、置くと届く所
@@ -283,7 +307,7 @@ function drawOver(): void {
   top.globalAlpha = 1;
   if (made.good.length === 0 && made.bad.length === 0 && view.cursor >= 0) diamonds([view.cursor], "rgba(255,255,255,0.35)", "#ffffff");
   // 置く建物を透かして見せる
-  if (typeof made.tool === "number" && made.good.length > 0 && !isLot(made.tool) && made.tool !== ROAD) {
+  if (typeof made.tool === "number" && made.good.length > 0 && !isLot(made.tool) && !isRoad(made.tool)) {
     const i = made.good[0], x = i % town.size, y = Math.floor(i / town.size), o = origin(), sprite = building(made.tool, 0, 0);
     top.globalAlpha = made.poor ? 0.4 : 0.8;
     top.drawImage(sprite.image, Math.round(o.x + (x - y) * HALF_W * scale()) + sprite.x, Math.round(o.y + (x + y) * HALF_H * scale()) + sprite.y);
@@ -292,7 +316,7 @@ function drawOver(): void {
 }
 
 // ---- 全体の地図 ----
-const MINI_COLORS: Record<number, number[]> = { [ROAD]: [95, 100, 108], [HOME]: [76, 175, 80], [SHOP]: [63, 143, 216], [FACTORY]: [224, 165, 46] };
+const MINI_COLORS: Record<number, number[]> = { [ROAD]: [95, 100, 108], [AVENUE]: [70, 74, 82], [HOME]: [76, 175, 80], [SHOP]: [63, 143, 216], [FACTORY]: [224, 165, 46] };
 const picture = document.createElement("canvas"); // 1 マス 1 画素
 let pictured = false;
 
@@ -352,7 +376,7 @@ function redrawView(): void {
 // 街が変わったとき
 export function redraw(): void {
   const { kind } = view.town;
-  cars = cars.filter(it => kind[it.at] === ROAD && kind[it.to] === ROAD);
+  cars = cars.filter(it => isRoad(kind[it.at]) && isRoad(kind[it.to]));
   things = [];
   pictured = false;
   drawn = null;

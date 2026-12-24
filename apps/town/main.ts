@@ -1,12 +1,14 @@
 import { build, type Done, drags, plan, revert, type Tool } from "./build.ts";
 import * as saves from "./saves.ts";
-import { advance, budget, type Event as TownEvent, Fields, missing, PEOPLE, powerFor, REACH, refresh, trouble, workers } from "./sim.ts";
+import { complaints } from "./mood.ts";
+import { advance, budget, type Event as TownEvent, Fields, jammed, missing, PEOPLE, powerFor, ratingFor, REACH, refresh, trouble, workers } from "./sim.ts";
 import {
-  COAL, FACTORY, FIRE, generate, HOME, HOSPITAL, isLot, KINDS, MAX_LEVEL, NONE, PARK, RANKS, ROAD, SCHOOL, SHOP, SOLAR, TOWER, type Town, TREE_COST, WATER, WHEEL,
+  AVENUE, COAL, FACTORY, FIRE, generate, HOME, HOSPITAL, isLot, isRoad, KINDS, MAX_LEVEL, NONE, PARK, RANKS, ROAD, SCHOOL, SHOP, SOLAR, SUBWAY, TOWER, type Town, TREE_COST, WATER, WHEEL,
 } from "./town.ts";
+import { crowd, roomOf } from "./traffic.ts";
 import { $, ask, busy, closeMenu, type List, make, menu, menuKey, type MenuItem, message, os, showMenu, type Slider, t } from "./ui.ts";
 import {
-  drive, lookFromMini, middle, moveBy, pointOf, type Point, redraw, redrawOver, redrawTiles, resize, reveal, setZoom, show, tileAt, view, ZOOMS,
+  drive, lookAt, lookFromMini, middle, moveBy, type Overlay, pointOf, type Point, redraw, redrawOver, redrawTiles, resize, reveal, SCALES, setZoom, show, tileAt, view, ZOOMS,
 } from "./view.ts";
 
 const UNDO_MAX = 100;
@@ -16,9 +18,10 @@ const TICK = 50, SAVE_EVERY = 30000, NEWS_TIME = 8000;
 
 // 道具と、選ぶキー
 const TOOLS: [tool: Tool, key: string][] = [
-  ["look", "V"], ["clear", "X"], [ROAD, "R"], [HOME, "H"], [SHOP, "C"], [FACTORY, "I"], [COAL, "P"], [SOLAR, "O"], [PARK, "K"], ["tree", "T"], [SCHOOL, "S"], [FIRE, "F"], [HOSPITAL, "M"], [WHEEL, "W"],
+  ["look", "V"], ["clear", "X"], [ROAD, "R"], [AVENUE, "A"], [SUBWAY, "U"], [HOME, "H"], [SHOP, "C"], [FACTORY, "I"], [COAL, "P"], [SOLAR, "O"], [PARK, "K"], ["tree", "T"], [SCHOOL, "S"], [FIRE, "F"], [HOSPITAL, "M"], [WHEEL, "W"],
   [TOWER, "Y"],
 ];
+const OVERLAYS: [overlay: Exclude<Overlay, "">, key: string][] = [["traffic", "J"], ["mood", "G"], ["smoke", "L"]];
 const idOf = (tool: Tool): string => (typeof tool === "number" ? KINDS[tool].id : tool);
 const rankOf = (tool: Tool): number => (typeof tool === "number" ? KINDS[tool].rank : 0);
 
@@ -41,10 +44,11 @@ const locked = (kind: Tool): boolean => rankOf(kind) > town.rank;
 // ---- 表示 ----
 function render(): void {
   $("f-people").textContent = number(fields.people);
+  $("f-approval").textContent = fields.people > 0 ? `${Math.round(fields.mood.approval)}%` : "-";
   $("f-money").textContent = dollars(town.money);
   $("f-money").className = town.money < 0 ? "minus" : "";
   $("f-total").textContent = signed(budget(town, fields).total);
-  $("f-date").textContent = t("date", { y: Math.floor(town.month / 12) + 1, m: town.month % 12 + 1 });
+  $("s-date").textContent = t("date", { y: Math.floor(town.month / 12) + 1, m: town.month % 12 + 1 });
   $("s-name").textContent = saves.nameOf(path);
   $("s-rank").textContent = t(RANKS[town.rank].id);
   $("s-save").textContent = saveFailed ? t("saveFailed") : "";
@@ -57,14 +61,14 @@ function render(): void {
   $("redo").classList.toggle("off", undone.length === 0);
   $("zoomIn").classList.toggle("off", view.zoom === ZOOMS[ZOOMS.length - 1]);
   $("zoomOut").classList.toggle("off", view.zoom === ZOOMS[0]);
-  $("smoke").classList.toggle("on", view.smoke);
+  for (const [id] of OVERLAYS) $(id).classList.toggle("on", view.overlay === id);
   for (const [kind] of TOOLS) {
     const row = $(`t-${idOf(kind)}`);
     row.classList.toggle("on", kind === tool);
     row.classList.toggle("off", locked(kind));
     row.lastElementChild!.textContent = priceOf(kind);
   }
-  $("s-info").textContent = info();
+  showInfo();
 }
 
 function priceOf(kind: Tool): string {
@@ -78,24 +82,45 @@ function describe(at: number): string {
   if (at < 0) return "";
   const i = town.origin[at], k = town.kind[i];
   if (k === NONE) return t(["grass", "water", "tree"][town.terrain[i]]);
-  if (k === ROAD) return t(town.terrain[i] === WATER ? "bridge" : "road");
+  if (isRoad(k)) {
+    const load = t("load", { n: number(fields.load[i]), max: number(roomOf(town, i)) });
+    return [t(town.terrain[i] === WATER ? "bridge" : KINDS[k].id), load, ...(crowd(town, fields, i) > 1 ? [t("crowded")] : [])].join("   ");
+  }
   const parts = [t(KINDS[k].id)];
   const level = town.level[i];
   if (isLot(k)) {
     parts.push(t("level", { n: level, max: MAX_LEVEL }));
-    if (level > 0) parts.push(k === HOME ? t("living", { n: PEOPLE[level] }) : t("working", { n: workers(k, level) }));
+    if (k === HOME && level > 0) parts.push(t("living", { n: PEOPLE[level] }), t("rated", { n: Math.round(fields.mood.homes[i]) }));
+    else if (level > 0) parts.push(t("working", { n: workers(k, level) }));
   }
+  if (KINDS[k].room > 0) parts.push(t("served", { n: number(fields.served[i]), max: number(KINDS[k].room) }));
+  if (k === SUBWAY) parts.push(t("load", { n: number(fields.load[i]), max: number(roomOf(town, i)) }));
   const why = trouble(town, fields, i);
   const net = fields.nets[fields.net[i]];
   if (KINDS[k].supply > 0 && net) parts.push(t("electric", { used: number(net.supply - net.spare), all: number(net.supply) }));
   if (why && k !== PARK) parts.push(t(why === "smoke" ? "isSmoky" : why === "noPower" && net?.supply === 0 ? "noPlug" : why, { n: REACH }));
   else if (isLot(k) && level < MAX_LEVEL) {
-    const need = missing(town, fields, i);
-    if (need.length > 0) parts.push(t("need", { list: need.map(id => t(id)).join(t("comma")) }));
+    const need = missing(town, fields, i).map(id => t(id)), rating = level > 0 ? ratingFor(town, fields, i) : 0;
+    if (rating > 0) need.push(t("rated", { n: rating }));
+    if (need.length > 0) parts.push(t("need", { list: need.join(t("comma")) }));
+    else if (k !== HOME && level === MAX_LEVEL - 1 && jammed(town, fields, i)) parts.push(t("jammed"));
     else if (fields.demand[k] <= 0) parts.push(t("noDemand"));
     else if (net.spare < powerFor(k, level + 1)) parts.push(t("noPower"));
   }
   return parts.join("   ");
+}
+
+// 選んでいる住宅の不満。長くなるので、ステータスバーではなく街の上に出す
+function showUpset(): void {
+  const i = view.cursor < 0 ? -1 : town.origin[view.cursor];
+  const list = i >= 0 && town.kind[i] === HOME && town.level[i] > 0 ? complaints(town, fields, i) : [];
+  $("upset").className = list.length > 0 ? "open" : "";
+  $("upset").textContent = t("upset", { list: list.map(part => t(part)).join(t("comma")) });
+}
+
+function showInfo(): void {
+  $("s-info").textContent = info();
+  showUpset();
 }
 
 function info(): string {
@@ -121,6 +146,7 @@ function news(title: string, text = ""): void {
 
 function report(event: TownEvent): void {
   if (event.type === "fire") return news(t("burned", { kind: t(KINDS[event.kind].id) }));
+  if (event.type === "strike") return news(t("strike"), t("strikeLost", { cost: dollars(event.lost) }));
   const { id, prize } = RANKS[event.rank];
   const opened = TOOLS.filter(([kind]) => rankOf(kind) === event.rank).map(([kind]) => t(idOf(kind)));
   news(t("ranked", { rank: t(id), prize: dollars(prize) }), opened.length > 0 ? t("unlocked", { list: opened.join(t("comma")) }) : "");
@@ -142,7 +168,10 @@ function tick(): void {
       moved = true;
     }
     // 月が変わると、停電などの印がどこでも変わりうる
-    if (town.month !== month) changed.push(...signsChanged());
+    if (town.month !== month) {
+      changed.push(...signsChanged());
+      if (view.overlay !== "") redrawOver();
+    }
     if (changed.length > 0) redrawTiles(changed);
     if (moved) {
       // 置けるかどうかは、資金と空いた区画で変わる
@@ -161,7 +190,7 @@ function signs(): string {
   let out = "";
   for (let i = 0; i < town.kind.length; i++) {
     const k = town.kind[i];
-    out += k !== NONE && k !== ROAD && k !== PARK && town.origin[i] === i ? trouble(town, fields, i)?.[2] ?? "." : ".";
+    out += k !== NONE && !isRoad(k) && k !== PARK && town.origin[i] === i ? trouble(town, fields, i)?.[2] ?? "." : ".";
   }
   return out;
 }
@@ -203,7 +232,7 @@ function point(cursor: number): void {
   if (cursor === view.cursor) return;
   view.cursor = cursor;
   replan();
-  $("s-info").textContent = info();
+  showInfo();
 }
 
 function changedByHand(): void {
@@ -363,10 +392,50 @@ function openBudget(): void {
   renderBudget();
   openDialog("budget", () => {
     town.tax = Number(slider.value);
-    refresh(town, fields);
-    render();
+    changedByHand();
   });
   slider.focus();
+}
+
+// ---- 市民の評価 ----
+function moodRow(label: string, score: number, note: string, at: number, overlay: Overlay): HTMLElement {
+  const row = make("div", "mood"), bar = make("div", "bar"), fill = make("i", "");
+  fill.style.width = `${Math.round(score)}%`;
+  fill.style.background = SCALES.mood.filter(([from]) => score >= from).pop()![1];
+  bar.append(fill);
+  row.append(make("span", "", label), bar, make("b", "", String(Math.round(score))), make("small", "", note));
+  if (at >= 0) {
+    const go = make("k-button", "", t("go"));
+    go.addEventListener("click", () => {
+      closeDialog?.(false);
+      visit(at, overlay);
+    });
+    row.append(go);
+  }
+  return row;
+}
+
+function visit(at: number, overlay: Overlay): void {
+  pick("look");
+  view.overlay = overlay;
+  lookAt(at);
+  legend();
+  view.cursor = at;
+  replan();
+  render();
+}
+
+function openMood(): void {
+  const { approval, parts, voices, high, low, best, worst, gapLoss, taxLoss } = fields.mood;
+  const rows = parts.map(({ part, score }) => {
+    const voice = voices.find(v => v.part === part);
+    return moodRow(t(part), score * 100, voice ? t("upsetPeople", { n: number(voice.people) }) : "", voice?.at ?? -1, part === "commute" ? "traffic" : part === "nature" ? "smoke" : "mood");
+  });
+  $("mood-approval").replaceChildren(make("span", "", t("approval")), make("b", "", fields.people > 0 ? `${Math.round(approval)}%` : "-"),
+    ...[["gapEffect", gapLoss], ["taxEffect", taxLoss]].filter(([, loss]) => Math.round(loss as number) !== 0).map(([id, loss]) => make("small", "", t(id as string, { n: `${(loss as number) > 0 ? "-" : "+"}${number(loss as number)}` }))));
+  $("mood-rows").replaceChildren(...(fields.people > 0 ? rows : []));
+  $("mood-areas").replaceChildren(...(best >= 0 ? [moodRow(t("bestArea"), high, "", best, "mood"), moodRow(t("worstArea"), low, "", worst, "mood")] : []));
+  openDialog("mood", () => {});
 }
 
 const townList = $("open-list") as List;
@@ -415,12 +484,17 @@ $("open-cap").textContent = t("openTitle");
 $("open-ok").textContent = t("openButton");
 $("open-delete").textContent = t("deleteButton");
 $("budget-ok").textContent = t("ok");
-for (const id of ["budget", "open"]) {
-  $(`${id}-cancel`).textContent = t("cancel");
-  for (const part of ["x", "cancel"]) $(`${id}-${part}`).addEventListener("click", () => closeDialog?.(false));
+$("mood-cap").textContent = t("citizensTitle");
+$("mood-ok").textContent = t("close");
+for (const id of ["budget", "open", "mood"]) {
+  $(`${id}-x`).addEventListener("click", () => closeDialog?.(false));
   $(`${id}-ok`).addEventListener("click", () => {
     if (!$(`${id}-ok`).hasAttribute("disabled")) closeDialog?.(true);
   });
+}
+for (const id of ["budget", "open"]) {
+  $(`${id}-cancel`).textContent = t("cancel");
+  $(`${id}-cancel`).addEventListener("click", () => closeDialog?.(false));
 }
 slider.addEventListener("input", renderBudget);
 townList.addEventListener("change", renderList);
@@ -437,8 +511,22 @@ function zoomBy(by: number, p?: Point): void {
   render();
 }
 
-function toggleSmoke(): void {
-  view.smoke = !view.smoke;
+// 重ねた色の見方
+function legend(): void {
+  const { overlay } = view, box = $("legend");
+  box.className = overlay === "" ? "" : "open";
+  if (overlay === "") return;
+  const [from, to] = overlay === "mood" ? ["low", "high"] : ["few", "many"];
+  box.replaceChildren(make("b", "", t(`${overlay}Name`)), make("span", "", t(from)), ...SCALES[overlay].map(([, color]) => {
+    const chip = make("i", "");
+    chip.style.background = color;
+    return chip;
+  }), make("span", "", t(to)));
+}
+
+function toggleOverlay(id: Overlay): void {
+  view.overlay = view.overlay === id ? "" : id;
+  legend();
   redrawOver();
   render();
 }
@@ -457,6 +545,7 @@ const MENUS: Record<string, () => MenuItem[]> = {
     { label: t("rename"), key: "F2", run: () => void renameTown() },
     "-",
     { label: t("budget"), key: "B", run: openBudget },
+    { label: t("citizens"), key: "E", run: openMood },
     "-",
     ...SPEEDS.map((id, i): MenuItem => ({ label: t(id), key: i === 0 ? "Space" : String(i), on: speed === i, run: () => (i === 0 ? togglePause() : setSpeed(i)) })),
     "-",
@@ -473,7 +562,7 @@ const MENUS: Record<string, () => MenuItem[]> = {
     { label: t("zoomOut"), key: "Ctrl+-", off: view.zoom === ZOOMS[0], run: () => zoomBy(-1) },
     { label: t("showTown"), key: "Home", run: showTown },
     "-",
-    { label: t("smoke"), key: "L", on: view.smoke, run: toggleSmoke },
+    ...OVERLAYS.map(([id, key]): MenuItem => ({ label: t(id), key, on: view.overlay === id, run: () => toggleOverlay(id) })),
   ],
 };
 
@@ -516,24 +605,26 @@ function button(id: string, run: () => void): HTMLElement {
   return e;
 }
 
-function figure(id: string, label = ""): HTMLElement {
-  const e = make("div", "figure", label);
-  const value = make("b", "");
+function figure(id: string, label: string): HTMLElement {
+  const e = make("div", "figure"), value = make("b", "");
+  e.title = label;
   value.id = id;
-  e.append(value);
+  e.append(make("span", "", label), value);
   return e;
 }
 
 const money = figure("f-money", t("money"));
+money.classList.add("money");
 const total = make("small", "");
 total.id = "f-total";
 total.title = t("monthly");
 money.append(total);
 $("toolbar").append(
   ...SPEEDS.map((id, i) => button(id, () => (i === 0 ? togglePause() : setSpeed(i)))), make("i", "sep"),
-  button("undo", undo), button("redo", redo), button("budget", openBudget), button("smoke", toggleSmoke), make("i", "sep"),
+  button("undo", undo), button("redo", redo), button("budget", openBudget), button("citizens", openMood), make("i", "sep"),
+  ...OVERLAYS.map(([id]) => button(id, () => toggleOverlay(id))), make("i", "sep"),
   button("zoomOut", () => zoomBy(-1)), button("zoomIn", () => zoomBy(1)),
-  make("div", "fill"), figure("f-people", t("people")), money, figure("f-date"),
+  make("div", "fill"), figure("f-people", t("people")), figure("f-approval", t("approval")), money,
 );
 
 $("tools").append(...TOOLS.map(([kind, key]) => {
@@ -646,7 +737,8 @@ const CTRL: Record<string, () => void> = {
   n: () => void newTown(), o: openTown, z: undo, y: redo, "+": () => zoomBy(1), "=": () => zoomBy(1), ";": () => zoomBy(1), "-": () => zoomBy(-1),
 };
 const KEYS: Record<string, () => void> = {
-  " ": togglePause, 1: () => setSpeed(1), 2: () => setSpeed(2), 3: () => setSpeed(3), b: openBudget, l: toggleSmoke, F2: () => void renameTown(), Home: showTown,
+  " ": togglePause, 1: () => setSpeed(1), 2: () => setSpeed(2), 3: () => setSpeed(3), b: openBudget, e: openMood, F2: () => void renameTown(), Home: showTown,
+  ...Object.fromEntries(OVERLAYS.map(([id, name]) => [name.toLowerCase(), () => toggleOverlay(id)])),
   ...Object.fromEntries(TOOLS.map(([kind, name]) => [name.toLowerCase(), () => pick(kind)])),
 };
 
