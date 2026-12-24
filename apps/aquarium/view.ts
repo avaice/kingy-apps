@@ -40,7 +40,7 @@ const px = Math.round;
 
 // ---- 絵の読み込み ----
 // 1 画素の要素で見せておくと、描くときに待たされない
-const kept = new Map<string, HTMLElement>();
+const kept = new Map<string, Picture & { node: HTMLElement }>();
 const loaded = new Set<string>();
 let queue: Picture[] = [];
 let scene: Scene = { time: "", stage: -1 }; // 描いている絵
@@ -68,6 +68,9 @@ function spare(): number {
 const room = Math.min(kingy.memory().total * 1024 / 10, spare()); // webview が画像に使う量は、全メモリの 1/10 まで
 const bytes = (pictures: Picture[]): number => pictures.reduce((sum, { width, height }) => sum + width * height * 4, 0);
 
+// 順に読むのに要る空き
+const need = (pictures: Picture[]): number => Math.max(...pictures.map(({ pixels }, i) => bytes(pictures.slice(0, i)) + pixels * DECODE));
+
 // 要る絵。前にあるものから読む
 function list({ every, sheets }: Plan, scene: Scene): Picture[] {
   const both = (name: string): Picture[] => [false, true].map(right => ({ path: sheetName(name, right, scene), ...sheetSize(name, scene), pixels: SHEETS[name].width * SHEETS[name].height }));
@@ -84,7 +87,7 @@ function pick(scene: Scene): Plan {
 }
 
 function want(pictures: Picture[], drop: boolean): void {
-  for (const [path, node] of kept) {
+  for (const [path, { node }] of kept) {
     if (!drop || pictures.some(picture => picture.path === path)) continue;
     node.remove();
     kept.delete(path);
@@ -126,7 +129,7 @@ function load(now: number): void {
     node.style.backgroundImage = url(next.path);
     node.style.backgroundSize = `${next.width}px ${next.height}px`;
     $("kept").append(node);
-    kept.set(next.path, node);
+    kept.set(next.path, { ...next, node });
   }
   count();
 }
@@ -297,7 +300,8 @@ export function lighten(): void {
 }
 
 export const ready = (): boolean => (queue.length === 0 || short) && loaded.size === kept.size;
-// 前の絵がメモリをふさいでいて、続きを読めない
-export const stuck = (): boolean => short && switched && dialogs === 0;
+// 前の絵がメモリをふさいでいて続きを読めず、開き直せば読める
+export const stuck = (): boolean => short && switched && dialogs === 0
+  && need(list(PLANS[0], coming).slice(0, FIRST)) <= spare() + bytes([...kept.values()]);
 export const seen = (): boolean => $("fish").style.display === "block";
 export const area = { width: WIDTH, height: HEIGHT };
