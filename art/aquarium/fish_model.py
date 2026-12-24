@@ -596,7 +596,7 @@ def ray_map(kind, w=1536, h=768):
     k = u * count + (n - .5) * .22 * v
     i = np.floor(k)
     c = k - i - .5
-    r = np.random.default_rng(seed).random((4, count + 2))
+    r = np.random.default_rng(seed).random((5, count + 2))
     pick = lambda q: r[q][np.clip(i.astype(int), 0, count)]
     # 先へ行くほど 2 本、4 本に分かれる
     one = smooth(.22 + .16 * pick(0), .75, v) * .26
@@ -614,11 +614,22 @@ def ray_map(kind, w=1536, h=768):
     lead = smooth(1.6 / count, .3 / count, u)  # 前のふちの太いすじ
     if kind == "tail":
         lead = np.maximum(lead, smooth(1.6 / count, .3 / count, 1 - u)) * .8
-    strong = np.clip(ray * (.86 - .20 * v) + lead * .45 * (1 - .5 * v), 0, 1)
+    clear = 0 * v
+    if kind == "tail":
+        # 濃い赤は付け根だけ。薄いオレンジを経て、すじごとに違う所で透明になる
+        length = _tail(u)
+        d = v * length
+        orange = smooth(.02, .17, d + .08 * (n - .5))
+        patch = cloud(u * count / 3.2, .8 * v, seed + 60, 5)
+        clear = smooth(-.075, .075, d - np.minimum(.31, .72 * length) - .05 * lead + .30 * (patch - .5) + .07 * (pick(4) - .5) + .10 * (n - .5))
+        film = .68 - .14 * orange - .37 * clear + .10 * (n - .5)
+    strong = np.clip(ray * (.86 - .20 * v) * (1 - .52 * clear) + lead * .45 * (1 - .5 * v), 0, 1)
     alpha = solid * np.clip(film + (1 - film) * strong, 0, 1)
     group = cloud(u * count / 2.6 + 0 * v, v * .9 + 3 * n, seed + 40, 3)
     alpha = solid * np.clip(alpha * (.62 + .76 * group), 0, .97)
     fade = np.clip(v + .30 * (n - .5) + .10 * (fine - .5) + .34 * (group - .5) * smooth(.1, .5, v), 0, 1)
+    if kind == "tail":
+        fade = .45 * orange + .47 * clear
     return ray, alpha, ray * (.65 + .35 * joint) + .2 * fine, fade, lead + 0 * v
 
 
