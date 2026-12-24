@@ -19,6 +19,7 @@ apps/<id>/
   store.json     カタログだけで使う情報
   screenshots/   PNG。名前の順に並ぶ。なくてもよい
   test.json      Kingy の仕様のまま。必須
+  test/server.py テストと撮影のあいだ動かすサーバー。準備ができたら 1 行出力する。なくてもよい
   index.html など
 ```
 
