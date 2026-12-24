@@ -1,0 +1,16 @@
+{
+  "version": "1.2",
+  "category": "game",
+  "description": {
+    "en": "A 5 vs 5 tactical shooter with bots. Plant or defuse the bomb, or fight a team deathmatch.",
+    "ja": "BOT と 5 対 5 で戦う FPS です。爆弾の設置と解除で競うルールと、チームデスマッチで遊べます。"
+  },
+  "source": {
+    "repository": "avaice/varm",
+    "tag": "v1.2",
+    "packages": {
+      "x86": { "file": "varm_1.2_x86.kpkg", "sha256": "2cd0e56d0165e93b6b183210c35cf299a05949e930c3fb71a79a0921add72edf" },
+      "x86_64": { "file": "varm_1.2_x86_64.kpkg", "sha256": "31c04605b3ec4cae34b7c081305227c149092b5d2f1c36a0b46da436dd460903" }
+    }
+  }
+}
