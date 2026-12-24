@@ -43,6 +43,16 @@ export function load(path: string): Town | null {
   return null;
 }
 
+function write(path: string, text: string): boolean {
+  if (path.startsWith(FOLDER) && !os.readDir(FOLDER)) {
+    os.createDir("appdata");
+    if (!os.createDir(FOLDER)) return false;
+  }
+  if (!os.writeFile(`${path}.bak`, text) || !os.writeFile(path, text)) return false;
+  os.remove(`${path}.bak`);
+  return true;
+}
+
 // 保存した場所を返す。失敗したら null
 export function save(town: Town, path: string): string | null {
   const text = serialize(town);
@@ -53,9 +63,7 @@ export function save(town: Town, path: string): string | null {
     // 別のウィンドウが同じ街を進めていたら、上書きせずに別の街にする
     if (now !== null && now !== known.text) to = freshPath(nameOf(path));
   }
-  if (!os.readDir(FOLDER) && !(os.createDir("appdata"), os.createDir(FOLDER)) && to.startsWith(FOLDER)) return null;
-  if (!os.writeFile(`${to}.bak`, text) || !os.writeFile(to, text)) return null;
-  os.remove(`${to}.bak`);
+  if (!write(to, text)) return null;
   known = { path: to, text };
   return to;
 }
@@ -78,4 +86,39 @@ export function rename(town: Town, path: string, name: string): string | "exists
   if (save(town, to) === null) return null;
   remove(path);
   return to;
+}
+
+// ---- お題の星と、達成した記録。どの街でとったものも、1 つのファイルにまとめる ----
+export interface Awards { stars: Record<string, number>; records: Record<string, number> }
+
+const AWARDS = `${FOLDER}/awards.json`;
+const awards: Awards = { stars: {}, records: {} };
+let unsaved = false;
+
+function merge(to: Record<string, number>, from: unknown): void {
+  if (typeof from !== "object" || from === null) return;
+  for (const [id, n] of Object.entries(from)) if (Number.isInteger(n) && n >= 0 && n <= 3) to[id] = Math.max(n, to[id] ?? 0);
+}
+
+// 別のウィンドウがとったものも合わせる
+export function loadAwards(): Awards {
+  for (const file of [`${AWARDS}.bak`, AWARDS]) {
+    try {
+      const data = JSON.parse(os.readFile(file) ?? "null") as Partial<Awards> | null;
+      merge(awards.stars, data?.stars);
+      merge(awards.records, data?.records);
+    } catch { /* 書いている途中で電源が切れたファイル */ }
+  }
+  return awards;
+}
+
+export function addAwards(got: Partial<Awards>): void {
+  merge(awards.stars, got.stars);
+  merge(awards.records, got.records);
+  unsaved = true;
+}
+
+// 書けなければ、次に呼ばれたときにまた書く
+export function saveAwards(): void {
+  if (unsaved) unsaved = !write(AWARDS, `${JSON.stringify(loadAwards(), null, 1)}\n`);
 }

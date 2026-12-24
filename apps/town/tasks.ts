@@ -1,5 +1,6 @@
 // お題のある地図と、達成の記録
 import { DEBT, DIVIDED, JAM } from "./maps.ts";
+import { addAwards, loadAwards } from "./saves.ts";
 import type { Fields } from "./sim.ts";
 import { COAL, generate, KINDS, parse, RANKS, SOLAR, SPACE, type Town } from "./town.ts";
 
@@ -59,27 +60,11 @@ export function finish(town: Town, f: Fields): number {
   const task = taskOf(town);
   if (!task || town.stars > 0 || !task.goals.every(goal => reached(town, f, goal))) return 0;
   town.stars = starsFor(task, town.month);
-  keep(STARS, { ...stars(), [task.id]: Math.max(town.stars, stars()[task.id] ?? 0) });
+  addAwards({ stars: { [task.id]: town.stars } });
   return town.stars;
 }
 
-// ---- 記録。どの街でとったものも、まとめて残す ----
-const STARS = "stars", RECORDS = "records";
-
-function kept(key: string): Record<string, number> {
-  try {
-    const data: unknown = JSON.parse(localStorage.getItem(key) ?? "{}");
-    return typeof data === "object" && data !== null ? data as Record<string, number> : {};
-  } catch {
-    return {};
-  }
-}
-
-const keep = (key: string, data: Record<string, number>): void => localStorage.setItem(key, JSON.stringify(data));
-
-export const stars = (): Record<string, number> => kept(STARS);
-export const records = (): Record<string, number> => kept(RECORDS);
-
+// ---- 記録 ----
 const BIG = 5000;
 const TESTS: Record<string, (town: Town, f: Fields) => boolean> = {
   isCity: town => town.rank >= 3 && !taskOf(town)?.built,
@@ -91,14 +76,14 @@ const TESTS: Record<string, (town: Town, f: Fields) => boolean> = {
   smooth: (_, f) => f.people >= BIG && commuteOf(f) >= 90,
   rich: town => town.money >= 1e6,
   launched: (town, f) => town.kind.some((k, i) => k === SPACE && f.powered[i] === 1),
-  allStars: () => TASKS.every(({ id }) => stars()[id] === 3),
+  allStars: () => TASKS.every(({ id }) => loadAwards().stars[id] === 3),
 };
 export const RECORD_IDS = Object.keys(TESTS);
 
 // 新しく達成したもの
 export function achieve(town: Town, f: Fields): string[] {
-  const had = records();
-  const fresh = RECORD_IDS.filter(id => !had[id] && TESTS[id](town, f));
-  if (fresh.length > 0) keep(RECORDS, { ...had, ...Object.fromEntries(fresh.map(id => [id, 1])) });
+  const { records } = loadAwards();
+  const fresh = RECORD_IDS.filter(id => !records[id] && TESTS[id](town, f));
+  if (fresh.length > 0) addAwards({ records: Object.fromEntries(fresh.map(id => [id, 1])) });
   return fresh;
 }

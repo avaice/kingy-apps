@@ -64,7 +64,8 @@ body { font: 12px/16px sans-serif; color: #222222; background: #f2f2f2; cursor: 
 #task div { display: flex; gap: 12px; height: 18px; white-space: nowrap; }
 #task div span { flex: 1; }
 #task small { font-size: 12px; color: #666c78; }
-#task .done, #task .done small { color: #2e7d42; }
+#task .goal { padding-left: 20px; background-repeat: no-repeat; background-position: 0 center; }
+#task .done { background-image: url(icons/check.png); }
 .limit { color: #666c78; }
 #upset { display: none; position: absolute; left: 8px; bottom: 38px; padding: 3px 8px; background: #ffffff; border: 1px solid #9c9c9c; border-radius: 3px; pointer-events: none; }
 #upset.open { display: block; }
@@ -121,7 +122,6 @@ body { font: 12px/16px sans-serif; color: #222222; background: #f2f2f2; cursor: 
 #new-body { display: flex; gap: 12px; margin: 12px; }
 #new-list { display: block; flex: none; width: 200px; height: 176px; }
 #new-text { flex: 1; line-height: 20px; }
-#new-text .rule { margin: 6px 0; }
 #open-veil .dialog { width: 360px; }
 #open-list { display: block; height: 200px; margin: 12px; }
 

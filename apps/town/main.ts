@@ -8,7 +8,7 @@ import {
 import { crowd, roomOf } from "./traffic.ts";
 import { $, ask, busy, closeMenu, type List, make, menu, menuKey, type MenuItem, message, os, showMenu, type Slider, t } from "./ui.ts";
 import {
-  achieve, banned, finish, type Goal, rankFor, reached, RECORD_IDS, records, stars, startTask, taskOf, TASKS, valueOf,
+  achieve, banned, finish, type Goal, rankFor, reached, RECORD_IDS, startTask, taskOf, TASKS, valueOf,
 } from "./tasks.ts";
 import {
   drive, lookAt, lookFromMini, middle, moveBy, type Overlay, pointOf, type Point, redraw, redrawOver, redrawTiles, resize, reveal, SCALES, setZoom, show, tileAt, view, ZOOMS,
@@ -142,35 +142,51 @@ function info(): string {
   return describe(view.cursor);
 }
 
+type News = [title: string, text: string];
 let newsTimer = 0;
-const waiting: [title: string, text: string][] = []; // 続けて起きたことは、順に見せる
+let passing = false; // 見せているのが、火事やストライキか
+let lastTrouble: News | null = null;
+const waiting: News[] = [];
+
+// 達成したことは、順にすべて見せる
 function news(title: string, text = ""): void {
-  if (newsTimer === 0) return showNews(title, text);
-  waiting.push([title, text]);
+  if (newsTimer === 0 || passing) showNews([title, text], false);
+  else waiting.push([title, text]);
+}
+
+// 火事やストライキは続けて起きるので、最後の 1 つだけ見せる
+function troubleNews(title: string, text = ""): void {
+  if (newsTimer === 0 || passing) showNews([title, text], true);
+  else lastTrouble = [title, text];
 }
 
 function clearNews(): void {
   clearTimeout(newsTimer);
   newsTimer = 0;
   waiting.length = 0;
+  lastTrouble = null;
   $("news").className = "";
 }
 
-function showNews(title: string, text: string): void {
+function showNews([title, text]: News, isTrouble: boolean): void {
   const box = $("news");
+  clearTimeout(newsTimer);
+  passing = isTrouble;
   box.replaceChildren(make("b", "", title), ...(text === "" ? [] : [make("div", "", text)]));
   box.className = "open";
   newsTimer = window.setTimeout(() => {
     newsTimer = 0;
-    const next = waiting.shift();
-    if (next) showNews(...next);
+    const next = waiting.shift(), trouble = lastTrouble;
+    if (next) return showNews(next, false);
+    lastTrouble = null;
+    if (trouble) showNews(trouble, true);
     else box.className = "";
   }, waiting.length > 0 ? NEWS_TIME / 2 : NEWS_TIME);
 }
 
 function report(event: TownEvent): void {
-  if (event.type === "fire") return news(t("burned", { kind: t(KINDS[event.kind].id) }));
-  if (event.type === "strike") return news(t("strike"), t("strikeLost", { cost: dollars(event.lost) }));
+  if (event.type === "fire") return troubleNews(t("burned", { kind: t(KINDS[event.kind].id) }));
+  if (event.type === "strike") return troubleNews(t("strike"), t("strikeLost", { cost: dollars(event.lost) }));
   const { id, prize } = RANKS[event.rank];
   const opened = TOOLS.filter(([kind]) => rankOf(kind) === event.rank && !forbidden(kind)).map(([kind]) => t(idOf(kind)));
   news(t("ranked", { rank: t(id), prize: dollars(prize) }), opened.length > 0 ? t("unlocked", { list: opened.join(t("comma")) }) : "");
@@ -187,7 +203,7 @@ function renderTask(): void {
   const year = Math.floor(town.month / 12) + 1, left = task.years.findIndex(until => year <= until);
   const limit = town.stars > 0 ? starsOf(town.stars) : left < 0 ? starsOf(1) : `${starsOf(3 - left)} ${t("untilYear", { n: task.years[left] })}`;
   box.replaceChildren(make("b", "", t(`task-${task.id}`)), ...task.goals.map(goal => {
-    const row = make("div", reached(town, fields, goal) ? "done" : ""), now = valueOf(town, fields, goal[0]);
+    const row = make("div", reached(town, fields, goal) ? "goal done" : "goal"), now = valueOf(town, fields, goal[0]);
     row.append(make("span", "", goalText(...goal)), make("small", "", goal[0] === "money" ? dollars(now) : number(now)));
     return row;
   }), make("div", "limit", limit));
@@ -197,10 +213,11 @@ function judge(): void {
   const got = finish(town, fields);
   if (got > 0) news(t("taskDone", { name: t(`task-${town.task}`) }), starsOf(got));
   for (const id of achieve(town, fields)) news(t("recorded", { name: t(`record-${id}`) }));
+  saves.saveAwards();
 }
 
 function openRecords(): void {
-  const had = records();
+  const had = saves.loadAwards().records;
   $("records-rows").replaceChildren(...RECORD_IDS.map(id => make("div", had[id] ? "record done" : "record", t(`record-${id}`))));
   openDialog("records", () => {});
 }
@@ -392,15 +409,16 @@ const maps = $("new-list") as List; // 初めの行は自由な街、続きは�
 function renderMaps(): void {
   const task = TASKS[maps.selected - 1], rows: HTMLElement[] = [];
   if (task) {
+    if (task.id === "small") rows.push(make("div", "", t("quarter")));
     rows.push(...task.goals.map(goal => make("div", "", goalText(...goal))));
     if (task.banned) rows.push(make("div", "", t("bannedKinds", { list: task.banned.map(k => t(KINDS[k].id)).join(t("comma")) })));
     rows.push(...task.years.map((n, i) => make("div", "limit", `${starsOf(3 - i)} ${t("untilYear", { n })}`)));
   }
-  $("new-text").replaceChildren(make("div", "", t(task ? `about-${task.id}` : "about-free")), ...(rows.length > 0 ? [make("div", "rule")] : []), ...rows);
+  $("new-text").replaceChildren(...rows);
 }
 
 function newTown(): void {
-  const got = stars();
+  const got = saves.loadAwards().stars;
   maps.replaceChildren(make("k-item", "", t("free")), ...TASKS.map(({ id }) => make("k-item", "", `${starsOf(got[id] ?? 0)} ${t(`task-${id}`)}`)));
   maps.selected = 0;
   renderMaps();
