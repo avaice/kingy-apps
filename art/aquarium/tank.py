@@ -451,7 +451,17 @@ class Light:
         w = s.world = bpy.data.worlds.new("w")
         w.use_nodes = True
         n = Nodes(w.node_tree)
-        n("ShaderNodeOutputWorld", ("Surface", n("ShaderNodeBackground", ("Color", (.10, .30, .34, 1)), ("Strength", .22)).outputs[0]))
+        water_ = (.10, .30, .34, 1)
+        if fish:
+            # うろこの銀に映る、明るい水面と、手前の部屋の明かりと、砂からの照り返し
+            up = n("ShaderNodeSeparateXYZ", (0, n("ShaderNodeTexCoord").outputs["Generated"])).outputs[2]
+            shiny = ramp(n, n("ShaderNodeMapRange", (0, up), ("From Min", -1.), ("From Max", 1.)).outputs[0],
+                         [(0, (6.5, 5.8, 4.7)), (.32, (9.5, 9.0, 8.0)), (.45, (4.5, 4.5, 4.2)), (.55, (6.5, 6.7, 6.4)), (.66, (12., 12.6, 12.)), (.80, (16., 17., 16.)), (1, (9., 10., 9.5))])
+            pick = n("ShaderNodeMix", ("Factor", n("ShaderNodeLightPath").outputs["Is Glossy Ray"]), data_type="RGBA")
+            pick.inputs[6].default_value = (*water_[:3], 1)
+            w.node_tree.links.new(shiny, pick.inputs[7])
+            water_ = pick.outputs[2]
+        n("ShaderNodeOutputWorld", ("Surface", n("ShaderNodeBackground", ("Color", water_), ("Strength", .22)).outputs[0]))
         # 模様の付いた光: 模様の板を通して、上から平行な光を当てる
         l = bpy.data.lights.new("sun", "SUN")
         l.energy, l.angle, l.color = 42, math.radians(1.3), (1, .96, .88)

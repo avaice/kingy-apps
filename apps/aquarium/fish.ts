@@ -2,22 +2,26 @@
 
 export interface Point { x: number; y: number }
 export interface Pellet extends Point { floor: number; rest: number; sway: number } // floor: 落ちる所の高さ、rest: 砂に落ちてからの時間
+export type Move = "swim" | "idle" | "bite"; // 泳ぐ、その場にとどまる、えさを吸い込む
 interface Turn { far: boolean; time: number } // far: 奥を向いて回る、time: 0〜1
 
 export const WIDTH = 720, HEIGHT = 450;
-export const SIZES = [0.5, 0.68, 0.86]; // 育ち具合ごとの大きさ
+export const SIZES = [0.516, 0.688, 0.86]; // 育ち具合ごとの大きさ。絵がきれいに縮むように、3 : 4 : 5 にする
 const SURFACE = 24, FLOOR = 404;
-const LIPS = 100; // 体の中心から口まで
-const BODY = { left: 118, top: 78, bottom: 62 }; // 体の中心から、壁・水面・砂までにあける幅
+const LIPS = 109; // 体の中心から口まで
+const BODY = { left: 130, top: 78, bottom: 66 }; // 体の中心から、壁・水面・砂までにあける幅
 const SINK = 20;
 const MELT = 20; // 砂に落ちたえさが溶けるまで
 const PELLETS_MAX = 20;
 const CRUISE = 48, SLOW = 16, CHASE = 130;
 const NEAR = 14; // 目ざす所に着いたとみなす距離
+const STILL = 14; // その場にとどまっているとみなす速さ
+const HOVER = 0.42, BITE = 1.5; // とどまる動きと、えさを吸い込む動きの、1 秒に進む割合
+const GULP = 0.36; // 吸い込む動きの中で、えさが口に入るとき
 
 export const pellets: Pellet[] = [];
-// 向きは right、回っている間は turn。away: -1(奥へ向かう)〜1(手前へ向かう)、near: 0(奥)〜1(手前)、phase: 尾の振り 0〜1、pitch: 下を向いた角度
-export const fish = { x: WIDTH / 2, y: 200, right: false, turn: null as Turn | null, away: 0, near: 1, phase: 0, pitch: 0 };
+// 向きは right、回っている間は turn。away: -1(奥へ向かう)〜1(手前へ向かう)、near: 0(奥)〜1(手前)、phase: 動きの一周 0〜1、pitch: 下を向いた角度
+export const fish = { x: WIDTH / 2, y: 200, right: false, turn: null as Turn | null, move: "swim" as Move, away: 0, near: 1, phase: 0, pitch: 0 };
 
 const speed = { x: 0, y: 0 };
 let goal: Point | null = null;
@@ -59,6 +63,13 @@ function sink(dt: number): number {
 // 体の中心から見た口の位置
 const mouth = (size: number, right: boolean): Point => ({ x: (right ? 1 : -1) * Math.cos(fish.pitch) * LIPS * size, y: Math.sin(fish.pitch) * LIPS * size });
 
+// 口からえさまでの距離
+function gap(size: number): number {
+  if (!chased) return Infinity;
+  const lips = mouth(size, fish.right);
+  return Math.hypot(chased.x - fish.x - lips.x, chased.y - fish.y - lips.y);
+}
+
 // 泳いで行く所と、そのとき下を向く角度
 function aim(size: number, right: boolean): { to: Point | null; pitch: number } {
   if (!chased) return { to: goal, pitch: 0 };
@@ -97,18 +108,26 @@ export function step(dt: number, stage: number, hungry: boolean, weak: boolean, 
   else if (goal && Math.abs(goal.x - fish.x) > NEAR) right = goal.x > fish.x;
   const turning = right !== fish.right;
   const beat = weak ? 0.5 : 0.65 + Math.hypot(speed.x, speed.y) / 70;
+  const close = gap(size) < 10 + 14 * size;
   if (fish.turn) {
     fish.turn.time += dt / (chased ? 0.6 : 0.95);
     if (fish.turn.time >= 1) {
       fish.turn = null;
       fish.right = !fish.right;
       fish.phase = 0;
+      fish.move = "swim";
     }
   } else {
-    // 尾の振りが一周してから回り始めると、つなぎ目が見えない
-    fish.phase += dt * (turning ? Math.max(beat, 2.5) : beat);
+    // 一周してから次の動きに移ると、つなぎ目が見えない
+    let pace = beat;
+    if (fish.move === "bite") pace = BITE;
+    else if (fish.move === "idle") pace = goal || chased ? 1.2 : HOVER;
+    else if (turning || close) pace = Math.max(beat, 2.5);
+    fish.phase += dt * pace;
     if (fish.phase >= 1) {
       fish.phase %= 1;
+      const still = !goal && !chased && Math.hypot(speed.x, speed.y) < STILL && Math.abs(fish.away) < 0.25;
+      fish.move = close && !turning ? "bite" : still ? "idle" : "swim";
       if (turning) fish.turn = { far: Math.random() < 0.4, time: 0 };
     }
   }
@@ -119,7 +138,8 @@ export function step(dt: number, stage: number, hungry: boolean, weak: boolean, 
   const top = chased ? CHASE : weak ? SLOW : CRUISE;
   const wanted = Math.min(top, distance * (chased ? 4 : 1.2));
   const vx = distance > 0 ? dx / distance * wanted : 0;
-  const vy = (distance > 0 ? dy / distance * wanted : 0) + (chased && chased.y < chased.floor ? SINK : 0); // 沈むえさに追いつけるようにする
+  const bob = fish.move === "idle" ? 5 * Math.sin(2 * Math.PI * fish.phase) : 0; // とどまっている間も、少し浮き沈みする
+  const vy = (distance > 0 ? dy / distance * wanted : bob) + (chased && chased.y < chased.floor ? SINK : 0); // 沈むえさに追いつけるようにする
   // 後ろへは泳がない。回っている間は、向いているほうへゆっくり進む
   const ahead = fish.turn ? Math.cos(Math.PI * fish.turn.time) : 1;
   const facing = (fish.right ? 1 : -1) * ahead;
@@ -132,20 +152,19 @@ export function step(dt: number, stage: number, hungry: boolean, weak: boolean, 
 
   const tilt = pitch > 0 && distance < 90 ? pitch : clamp(Math.atan2(speed.y, Math.abs(speed.x) + 30) * 0.7, -0.4, 0.4);
   if (!flat) fish.pitch += (tilt - fish.pitch) * (1 - Math.exp(-dt * 5));
-  const drift = clamp((depth - fish.near) * 4, -1, 1);
+  const drift = to ? clamp((depth - fish.near) * 4, -1, 1) : 0;
   fish.away += (drift - fish.away) * (1 - Math.exp(-dt * 1.5));
   fish.near = clamp(fish.near + fish.away * Math.abs(speed.x) / CRUISE * 0.16 * dt, 0, 1);
 
   if (chased && !fish.turn) {
-    const lips = mouth(size, fish.right);
-    if (Math.hypot(chased.x - fish.x - lips.x, chased.y - fish.y - lips.y) < 5 + 6 * size) {
+    if (fish.move === "bite" && fish.phase >= GULP && gap(size) < 16 + 20 * size) {
       pellets.splice(pellets.indexOf(chased), 1);
       chased = null;
       result.eaten = 1;
     }
   } else if (goal && Math.abs(dx) < NEAR && Math.abs(dy) < NEAR) {
     goal = null;
-    rest = between(0, 2.5);
+    rest = between(2, 7);
   }
   return result;
 }

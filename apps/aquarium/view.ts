@@ -1,6 +1,6 @@
 // 水槽の映像。3D で作った連番の絵を切り替える
 import { fish, flat, flatten, HEIGHT, pellets, scale, SIZES, WIDTH } from "./fish.ts";
-import { FULL, PHASES, ROW, SHEETS, TOP } from "./sheets.ts";
+import { FULL, SHEETS } from "./sheets.ts";
 
 declare const kingy: { memory(): { used: number; total: number } }; // KiB
 
@@ -11,10 +11,24 @@ const LOAD_WAIT = 200; // 絵を置いてから、使えるようになるまで
 const FIRST = 3; // 描き始めるのに要る絵の数
 const QUIET = 300; // 操作のあと、webview が絵を読まない時間
 const SPARE = 16 * 1024; // 絵のほかに空けておくメモリ (KiB)
+// 画像メモリに収まるいちばん下のものを使う。sheets は大事な順
+const PLANS: Plan[] = [
+  { every: 4, sheets: [] },
+  { every: 4, sheets: ["near"] },
+  { every: 4, sheets: ["near", "idle"] },
+  { every: 3, sheets: ["near", "idle"] },
+  { every: 3, sheets: ["near", "idle", "bite"] },
+  { every: 2, sheets: ["near", "idle", "bite"] },
+  { every: 2, sheets: ["near", "idle", "bite", "far"] },
+  { every: 2, sheets: ["near", "idle", "bite", "far", "swim1", "swim3"] },
+  { every: 2, sheets: ["near", "idle", "bite", "far", "swim1", "swim3", "swim0", "swim4"] },
+  { every: 1, sheets: ["near", "idle", "bite", "far", "swim1", "swim3", "swim0", "swim4"] },
+];
 
 interface Bubble { x: number; y: number; size: number; sway: number; node: HTMLElement }
 interface Picture { path: string; width: number; height: number }
 interface Scene { time: string; stage: number } // 昼か夜か、金魚の大きさ
+interface Plan { every: number; sheets: string[] } // 背景を何コマおきに読むか、読む金魚の絵
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
 const url = (path: string): string => {
@@ -32,37 +46,34 @@ let scene: Scene = { time: "", stage: -1 }; // 描いている絵
 let coming = scene; // 読んでいる絵
 let since = 0;
 let dialogs = 0; // 開いているダイアログの数
-let every = 2; // 背景を何コマおきに再生するか
+let every = 1; // 背景を何コマおきに再生するか
 let loop = 0; // 続けて再生できる背景のコマ数
 
 const backName = (n: number, { time } = scene): string => `${time}/back${n}`;
 // 大きさごとに別の名前にすると、その大きさに縮めて読まれる
 const sheetName = (name: string, right: boolean, { time, stage } = scene): string => `${time}/${name}${right ? "r" : ""}#${stage}`;
-const sheetOf = (name: string) => SHEETS[(name in SHEETS ? name : "swim") as keyof typeof SHEETS];
 const sheetSize = (name: string, { stage } = scene) => {
-  const { width, rows } = sheetOf(name), size = SIZES[stage] / FULL;
-  return { width: px(width * size), height: px(ROW * size) * rows };
+  const { width, height } = SHEETS[name], size = SIZES[stage] / FULL;
+  return { width: px(width * size), height: px(height * size) };
 };
 
-// webview が画像に使う量は全メモリの 1/10 まで。収まるところまで、動きの細かくなる絵を足す
 const { used, total } = kingy.memory();
-const room = Math.min(total / 10, total - used - SPARE) * 1024;
+const room = Math.min(total / 10, total - used - SPARE) * 1024; // webview が画像に使う量は、全メモリの 1/10 まで
 const bytes = (pictures: Picture[]): number => pictures.reduce((sum, { width, height }) => sum + width * height * 4, 0);
 
 // 要る絵。前にあるものから読む
-function pick(scene: Scene): Picture[] {
+function list({ every, sheets }: Plan, scene: Scene): Picture[] {
   const both = (name: string): Picture[] => [false, true].map(right => ({ path: sheetName(name, right, scene), ...sheetSize(name, scene) }));
-  const backs = Array.from({ length: LOOP }, (_, n) => ({ path: backName(n, scene), width: WIDTH, height: HEIGHT }));
-  const picked = [
+  const backs = Array.from({ length: LOOP / every }, (_, n) => ({ path: backName(n * every, scene), width: WIDTH, height: HEIGHT }));
+  return [
     backs[0], ...both("swim2"),
     ...FRONT.map(([name, width, height]) => ({ path: `${scene.time}/${name}`, width, height: height * LOOP })),
-    ...both("near"), ...backs.filter((_, n) => n > 0 && n % 2 === 0),
+    ...sheets.slice(0, 2).flatMap(both), ...backs.slice(1), ...sheets.slice(2).flatMap(both),
   ];
-  for (const more of [both("far"), [...both("swim1"), ...both("swim3")], [...both("swim0"), ...both("swim4")], backs.filter((_, n) => n % 2 === 1)]) {
-    if (bytes(picked) + bytes(more) > room) break;
-    picked.push(...more);
-  }
-  return picked;
+}
+
+function pick(scene: Scene): Plan {
+  return PLANS.reduce((best, plan) => (bytes(list(plan, scene)) <= room ? plan : best));
 }
 
 function want(pictures: Picture[], drop: boolean): void {
@@ -76,7 +87,7 @@ function want(pictures: Picture[], drop: boolean): void {
 }
 
 function count(): void {
-  every = Array.from({ length: LOOP }, (_, n) => backName(n)).every(path => loaded.has(path)) ? 1 : 2;
+  every = pick(scene).every;
   loop = 0;
   while (loop < LOOP / every && loaded.has(backName(loop * every))) loop++;
 }
@@ -114,7 +125,7 @@ function choose(night: boolean, stage: number): void {
   const time = night ? "night" : "day";
   const changed = time !== coming.time || stage !== coming.stage;
   if (!changed && scene === coming) return;
-  const pictures = pick({ time, stage });
+  const pictures = list(pick({ time, stage }), { time, stage });
   if (changed) {
     coming = { time, stage };
     want(pictures.slice(0, FIRST), false);
@@ -141,14 +152,16 @@ function drawBack(now: number): void {
     const m = n % Math.max(1, 2 * loop - 2);
     return (m < loop ? m : 2 * loop - 2 - m) * every;
   };
-  const step = Math.floor(at / every), half = light < 2 && Math.floor(at / every * 2) % 2 === 1;
+  const step = Math.floor(at / every);
+  const parts = light < 2 ? every : Math.ceil(every / 2), part = Math.floor(at / every * parts) % parts; // コマの間は、次のコマを薄く重ねる
   const plants = loop === all ? Math.floor(at) % LOOP : frame(step);
-  const key = `${scene.time} ${frame(step)} ${half} ${plants}`;
+  const key = `${scene.time} ${frame(step)} ${part} ${plants}`;
   if (key === shown) return;
   shown = key;
   $("back").style.backgroundImage = url(backName(frame(step)));
-  $("mix").style.display = half ? "block" : "none";
-  if (half) $("mix").style.backgroundImage = url(backName(frame(step + 1)));
+  $("mix").style.display = part > 0 ? "block" : "none";
+  $("mix").style.opacity = (part / parts).toFixed(2);
+  if (part > 0) $("mix").style.backgroundImage = url(backName(frame(step + 1)));
   for (const [id, , height] of FRONT) {
     if (!loaded.has(`${scene.time}/${id}`)) continue;
     $(id).style.backgroundImage = url(`${scene.time}/${id}`);
@@ -158,25 +171,25 @@ function drawBack(now: number): void {
 
 // ---- 金魚 ----
 function drawFish(): void {
-  const { turn, right } = fish;
+  const { turn, right, move } = fish;
   const swims = [`swim${Math.round(fish.away * 2) + 2}`, "swim2"];
-  const name = (turn ? [turn.far ? "far" : "near", "near", ...swims] : swims).find(name => loaded.has(sheetName(name, right)));
+  const name = (turn ? [turn.far ? "far" : "near", "near", ...swims] : move === "swim" ? swims : [move, "swim2"]).find(name => loaded.has(sheetName(name, right)));
   if (!name) return;
-  const turning = turn && name in SHEETS ? turn : null;
-  const [from, row, wide, start] = sheetOf(name).cells[Math.min(PHASES - 1, Math.floor((turning ? turning.time : fish.phase) * PHASES))];
-  const { width, height } = sheetSize(name), size = SIZES[scene.stage] / FULL;
-  const x0 = Math.floor(from * size), x1 = Math.min(width, Math.ceil((from + wide) * size)); // 右向きの絵は、左向きの絵を裏返したもの
-  const left = px(right ? -(start + wide) * size : start * size), top = px(TOP * size), high = px(ROW * size);
+  const { cells } = SHEETS[name], size = SIZES[scene.stage] / FULL;
+  const [x, y, wide, high, start, top] = cells[Math.min(cells.length - 1, Math.floor((turn?.time ?? fish.phase) * cells.length))].map(n => n * size);
+  const sheet = sheetSize(name);
+  const from = right ? sheet.width - x - wide : x, left = right ? -start - wide : start; // 右向きの絵は、左向きの絵を裏返したもの
+  const x0 = Math.floor(left), y0 = Math.floor(top);
   const { style } = $("fish");
   style.display = "block";
-  style.width = `${x1 - x0}px`;
-  style.height = `${high}px`;
-  style.left = `${left}px`;
-  style.top = `${top}px`;
+  style.width = `${Math.ceil(left + wide) - x0}px`;
+  style.height = `${Math.ceil(top + high) - y0}px`;
+  style.left = `${x0}px`;
+  style.top = `${y0}px`;
   style.backgroundImage = url(sheetName(name, right));
-  style.backgroundSize = `${width}px ${height}px`;
-  style.backgroundPosition = `${right ? x1 - width : -x0}px ${-row * high}px`;
-  style.transformOrigin = `${-left}px ${-top}px`;
+  style.backgroundSize = `${sheet.width}px ${sheet.height}px`;
+  style.backgroundPosition = `${px(left - from) - x0}px ${px(top - y) - y0}px`; // 差が整数になるように並べてある
+  style.transformOrigin = `${-x0}px ${-y0}px`;
   const place = `translate(${px(fish.x)}px, ${px(fish.y)}px)`;
   // 拡大や回転をすると描くのが遅いので、遅いパソコンでは使わない
   style.transform = flat ? place : `${place} scale(${(scale(scene.stage) / SIZES[scene.stage]).toFixed(3)}) rotate(${(right ? fish.pitch : -fish.pitch).toFixed(3)}rad)`;
