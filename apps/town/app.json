@@ -1,0 +1,9 @@
+{
+  "name": { "en": "Town Builder", "ja": "街づくり" },
+  "icon": "icon.png",
+  "small_icon": "small_icon.png",
+  "permissions": ["Read", "Write"],
+  "file_types": ["town"],
+  "min_width": 720,
+  "min_height": 500
+}

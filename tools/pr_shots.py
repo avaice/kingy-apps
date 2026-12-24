@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from catalog import KINGY, TOOLS, changed_since, git
+from catalog import KINGY, TOOLS, changed_since, git, test_server
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "kingy/tools"))
@@ -51,7 +51,9 @@ def main():
                 images = {}
                 for side, (tools, folder) in sides.items():
                     # 同じ場面を比べられるように、手順はどちらも新しいほうを使う
-                    for lang, paths, errors in shoot(tools, folder, work / side / app, new):
+                    with test_server(new):
+                        results = shoot(tools, folder, work / side / app, new)
+                    for lang, paths, errors in results:
                         for error in errors:
                             print(f"{app} {side} {lang}: {error}")
                         images.update({(path.stem, lang, side): path for path in paths})

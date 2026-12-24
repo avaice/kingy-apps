@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>FTP Client</title>
+<link rel="stylesheet" href="style.css">
+<div id="app">
+  <div id="menubar"></div>
+  <div id="toolbar"></div>
+  <div id="body">
+    <div class="pane" id="local"></div>
+    <div class="pane" id="remote"></div>
+  </div>
+  <div id="job"><span id="job-name"></span><k-progress id="job-bar"></k-progress><span id="job-text"></span><k-button id="job-stop"></k-button></div>
+  <div id="status"><span id="s-state"></span><span id="s-count"></span></div>
+</div>
+<div id="ghost"></div>
+<div id="popup"></div>
+<div class="veil" id="server-veil"><div class="dialog" id="server-dlg"><div class="dlg-in">
+  <div class="dlg-title"><span id="server-cap"></span><span class="dlg-x" id="server-x">×</span></div>
+  <div id="server-body">
+    <div id="server-side">
+      <k-list id="server-list"></k-list>
+      <div class="buttons"><k-button id="server-new"></k-button><k-button id="server-delete"></k-button></div>
+    </div>
+    <div id="server-form">
+      <div class="row"><label id="l-host"></label><k-field id="f-host"></k-field></div>
+      <div class="row"><label id="l-security"></label><k-select id="f-security"></k-select></div>
+      <div class="row"><label id="l-port"></label><k-field id="f-port"></k-field></div>
+      <div class="row"><label id="l-user"></label><k-field id="f-user"></k-field></div>
+      <div class="row"><label id="l-password"></label><input type="password" id="f-password"></div>
+      <div class="row"><label></label><k-checkbox id="f-save"></k-checkbox></div>
+      <div class="row"><label id="l-charset"></label><k-select id="f-charset"></k-select></div>
+    </div>
+  </div>
+  <div class="dlg-buttons"><k-button id="server-ok"></k-button><k-button id="server-cancel"></k-button></div>
+</div></div></div>
+<script type="module" src="main.ts"></script>
