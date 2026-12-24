@@ -8,7 +8,7 @@ const LOOP = 24, LOOP_FPS = 8; // 背景と水草
 const FRONT = [["leaf", 112, 18], ["blade", 52, 336], ["corner", 112, 94], ["right", 80, 62]] as const; // 手前の水草の、名前と 1 コマの大きさ
 const FLOOR = 410;
 const LOAD_WAIT = 200; // 絵を置いてから、使えるようになるまで
-const FIRST = 3; // 描き始めるのに要る絵の数
+const FIRST = 3; // 描き始めるのに要る絵の数。昼と夜を切り替えるときは、手前の水草も要る
 const QUIET = 300; // 操作のあと、webview が絵を読まない時間
 const SPARE = 16 * 1024; // 絵のほかに空けておくメモリ (KiB)
 const DECODE = 7; // webview が絵を読む間に使うメモリ (1 画素あたりのバイト)
@@ -135,12 +135,13 @@ function choose(night: boolean, stage: number): void {
   const changed = time !== coming.time || stage !== coming.stage;
   if (!changed && scene === coming) return;
   const pictures = list(pick({ time, stage }), { time, stage });
+  const first = pictures.slice(0, scene.time ? FIRST + FRONT.length : FIRST);
   if (changed) {
     coming = { time, stage };
-    want(pictures.slice(0, FIRST), false);
+    want(first, false);
   }
   // 最初に要る絵が読めるまでは、前の絵で描く
-  if (scene.time && !pictures.slice(0, FIRST).every(({ path }) => loaded.has(path))) return;
+  if (scene.time && !first.every(({ path }) => loaded.has(path))) return;
   scene = coming;
   $("tank").className = time;
   want(pictures, true);
