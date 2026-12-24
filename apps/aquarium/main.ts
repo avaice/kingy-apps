@@ -15,6 +15,7 @@ const BAR = 38;
 const FRAME = 1000 / 16;
 const HEAVY = [36, 50]; // 描いてから次に呼ばれるまでの平均が、これより長ければ、描き方を 1 段ずつ軽くする
 const SETTLE = 8, MEASURE = 24; // 平均を取る前に捨てるコマ数と、平均を取るコマ数
+const HITCH = 200, STREAK = 3; // 一時的に重いだけでは軽くしないように、長い間隔は HITCH までで数え、重い平均が STREAK 回続くのを待つ
 const REFRESH = 60 * 1000;
 const MURKS = 20; // 濁りの段階の数
 const HANDFUL = 3; // ボタンで落とす粒
@@ -104,14 +105,17 @@ let called = 0;
 let drawn = false; // 前の呼び出しで描いた
 let frames = 0, spent = 0;
 let lightened = 0;
+let streak = STREAK - 1; // 開いてすぐは、1 回で決める
 
 function measure(time: number): void {
-  if (++frames > SETTLE) spent += time;
+  if (++frames > SETTLE) spent += Math.min(time, HITCH);
   const heavy = spent > HEAVY[lightened] * MEASURE;
   if (!heavy && frames < SETTLE + MEASURE) return;
-  if (heavy) {
+  streak = heavy ? streak + 1 : 0;
+  if (streak === STREAK) {
     lighten();
     lightened++;
+    streak = 0;
   }
   frames = spent = 0;
 }

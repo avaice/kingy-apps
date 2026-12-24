@@ -11,6 +11,7 @@ const LOAD_WAIT = 200; // 絵を置いてから、使えるようになるまで
 const FIRST = 3; // 描き始めるのに要る絵の数
 const QUIET = 300; // 操作のあと、webview が絵を読まない時間
 const SPARE = 16 * 1024; // 絵のほかに空けておくメモリ (KiB)
+const DECODE = 7; // webview が絵を読む間に使うメモリ (1 画素あたりのバイト)
 // 画像メモリに収まるいちばん下のものを使う。sheets は大事な順
 const PLANS: Plan[] = [
   { every: 4, sheets: [] },
@@ -26,7 +27,7 @@ const PLANS: Plan[] = [
 ];
 
 interface Bubble { x: number; y: number; size: number; sway: number; node: HTMLElement }
-interface Picture { path: string; width: number; height: number }
+interface Picture { path: string; width: number; height: number; pixels: number } // pixels: 縮める前の画素の数
 interface Scene { time: string; stage: number } // 昼か夜か、金魚の大きさ
 interface Plan { every: number; sheets: string[] } // 背景を何コマおきに読むか、読む金魚の絵
 
@@ -45,6 +46,7 @@ let queue: Picture[] = [];
 let scene: Scene = { time: "", stage: -1 }; // 描いている絵
 let coming = scene; // 読んでいる絵
 let since = 0;
+let short = false; // 空きメモリが足りず、続きを読めずにいる
 let dialogs = 0; // 開いているダイアログの数
 let every = 1; // 背景を何コマおきに再生するか
 let loop = 0; // 続けて再生できる背景のコマ数
@@ -57,17 +59,21 @@ const sheetSize = (name: string, { stage } = scene) => {
   return { width: px(width * size), height: px(height * size) };
 };
 
-const { used, total } = kingy.memory();
-const room = Math.min(total / 10, total - used - SPARE) * 1024; // webview が画像に使う量は、全メモリの 1/10 まで
+// 絵に使える空きメモリ
+function spare(): number {
+  const { used, total } = kingy.memory();
+  return (total - used - SPARE) * 1024;
+}
+const room = Math.min(kingy.memory().total * 1024 / 10, spare()); // webview が画像に使う量は、全メモリの 1/10 まで
 const bytes = (pictures: Picture[]): number => pictures.reduce((sum, { width, height }) => sum + width * height * 4, 0);
 
 // 要る絵。前にあるものから読む
 function list({ every, sheets }: Plan, scene: Scene): Picture[] {
-  const both = (name: string): Picture[] => [false, true].map(right => ({ path: sheetName(name, right, scene), ...sheetSize(name, scene) }));
-  const backs = Array.from({ length: LOOP / every }, (_, n) => ({ path: backName(n * every, scene), width: WIDTH, height: HEIGHT }));
+  const both = (name: string): Picture[] => [false, true].map(right => ({ path: sheetName(name, right, scene), ...sheetSize(name, scene), pixels: SHEETS[name].width * SHEETS[name].height }));
+  const backs = Array.from({ length: LOOP / every }, (_, n) => ({ path: backName(n * every, scene), width: WIDTH, height: HEIGHT, pixels: WIDTH * HEIGHT }));
   return [
     backs[0], ...both("swim2"),
-    ...FRONT.map(([name, width, height]) => ({ path: `${scene.time}/${name}`, width, height: height * LOOP })),
+    ...FRONT.map(([name, width, height]) => ({ path: `${scene.time}/${name}`, width, height: height * LOOP, pixels: width * height * LOOP })),
     ...sheets.slice(0, 2).flatMap(both), ...backs.slice(1), ...sheets.slice(2).flatMap(both),
   ];
 }
@@ -110,8 +116,11 @@ function load(now: number): void {
   if (dialogs > 0 || queue.length === 0 && loaded.size === kept.size || now - since < LOAD_WAIT) return;
   since = now;
   for (const path of kept.keys()) loaded.add(path);
-  const next = queue.shift();
-  if (next) {
+  const next = queue[0];
+  // 空きが足りないときに置くと、webview は絵を読まず、あとで空いても読み直さない
+  short = next !== undefined && next.pixels * DECODE > spare();
+  if (next && !short) {
+    queue.shift();
     const node = document.createElement("div");
     node.style.backgroundImage = url(next.path);
     node.style.backgroundSize = `${next.width}px ${next.height}px`;
@@ -284,6 +293,6 @@ export function lighten(): void {
   flatten(true);
 }
 
-export const ready = (): boolean => queue.length === 0 && loaded.size === kept.size;
+export const ready = (): boolean => (queue.length === 0 || short) && loaded.size === kept.size;
 export const seen = (): boolean => $("fish").style.display === "block";
 export const area = { width: WIDTH, height: HEIGHT };
