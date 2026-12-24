@@ -13,6 +13,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from urllib.parse import unquote
 
 KEY = subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519"], check=True, capture_output=True, text=True).stdout
 SOURCE = Path(__file__).resolve().parent / "catalog.py"
@@ -32,10 +33,10 @@ def png(width, height):
     return b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", width, height)
 
 
-def kpkg(name, arch, body=b""):
+def kpkg(name, arch, body=b"", version=6):
     """アプリだけの .kpkg（kingy/crates/kpkg）"""
     header = bytearray(112)
-    header[:5] = b"KNGY\x06"
+    header[:5] = b"KNGY" + bytes([version])
     header[8:16] = struct.pack("<Q", 0x40000000 if arch == "x86" else 0x8000000000)
     header[16] = 3
     header[24:28] = b"Game"
@@ -66,7 +67,7 @@ class CatalogTest(unittest.TestCase):
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                status, data = (200, test.releases[self.path]) if self.path in test.releases else test.published
+                status, data = (200, test.releases[unquote(self.path)]) if unquote(self.path) in test.releases else test.published
                 if self.path.split("?")[0].endswith(".sig"):
                     status, data = (200, test.signature) if test.signature else (404, b"")
                 self.send_response(status)
@@ -274,6 +275,33 @@ socket.create_connection(("127.0.0.1", int(open("port").read())))
         fourth, tags = self.publish()
         self.assertEqual((fourth["game"]["build"], tags), (2, ["game-2"]))
 
+    def test_removed_source_uses_the_copy(self):
+        self.external("game", "game/v1+1", x86=kpkg("game", "x86"))
+        first, _ = self.publish()
+        self.external("game", "v2", x86=kpkg("game", "x86", b"2"))
+        self.publish()
+        self.external("game", "game/v1+1", x86=kpkg("game", "x86"))
+        copy = "/o/r/releases/download/game-1/game_x86.kpkg"
+        self.releases = {copy: kpkg("game", "x86"), "/o/r/releases/download/game-2/game_x86.kpkg": kpkg("game", "x86", b"2")}
+        result = self.run_tool("test", "game")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        catalog, tags = self.publish("--initial")
+        self.assertEqual((catalog["game"]["packages"]["x86"]["sha256"], tags), (first["game"]["packages"]["x86"]["sha256"], ["game-3"]))
+        del self.releases[copy]
+        self.assertIn("/x/game/releases/download/game/v1%2B1/x86.kpkg", self.run_tool("test", "game").stderr)
+
+    def test_external_package_format(self):
+        self.git("commit", "-qm", "base", "--allow-empty")
+        self.external("game", "v1", x86=kpkg("game", "x86", version=5))
+        self.git("add", "-A")
+        self.git("commit", "-qm", "test")
+        self.assertIn("読み込めない形式", self.run_tool("test", "game", "--base", "HEAD^1").stderr)
+        self.git("commit", "-qm", "test", "--allow-empty")
+        for args in (["--base", "HEAD^1"], []):
+            result = self.run_tool("test", "game", *args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("::warning::game", result.stdout)
+
     def test_external_package_is_checked(self):
         good = kpkg("game", "x86")
         for data, message in [
@@ -289,7 +317,7 @@ socket.create_connection(("127.0.0.1", int(open("port").read())))
         self.assertEqual(self.run_tool("test", "game").returncode, 0)
         self.releases = {path: kpkg("game", "x86", b"x") for path in self.releases}
         self.assertIn("sha256 が違います", self.run_tool("test", "game").stderr)
-        for broken in ({"tag": "../v1"}, {"repository": "x"}, {"packages": {}}, {"packages": {"arm": store["source"]["packages"]["x86"]}}, {"packages": {"x86": {"file": "a.kpkg"}}}, {"extra": 1}):
+        for broken in ({"tag": "../v1"}, {"tag": "v1/"}, {"tag": "v 1"}, {"repository": "x"}, {"packages": {}}, {"packages": {"arm": store["source"]["packages"]["x86"]}}, {"packages": {"x86": {"file": "a.kpkg"}}}, {"extra": 1}):
             self.write("apps/game/store.json", json.dumps(store | {"source": store["source"] | broken}))
             self.assertIn("apps/game", self.run_tool("check").stderr, broken)
 

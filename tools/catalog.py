@@ -3,7 +3,8 @@
 
   catalog.py check                       すべてのアプリの形を調べる
   catalog.py changed <ref>               <ref> から変わったアプリの ID を出す
-  catalog.py test <id>...                test.json を流す。ほかのリポジトリのアプリは、パッケージを調べる
+  catalog.py test <id>... [--base <ref>] test.json を流す。ほかのリポジトリのアプリは、パッケージを調べる。
+                                         <ref> から source を変えたアプリは、今の Kingy で動く形式でなければ不合格にする
   catalog.py plan --url <URL> [--initial] 公開中のカタログと比べて、作り直すアプリを決める
   catalog.py build                       plan で決めたアプリの .kpkg と、公開するサイトを作る
   catalog.py sign                        サイトのカタログに署名する
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -100,18 +102,21 @@ def screenshots(app):
 
 
 def check_source(where, source):
-    keys = {"repository": r"[\w.-]+/[\w.-]+", "tag": r"[\w.-]+", "file": r"[\w.-]+\.kpkg", "sha256": r"[0-9a-f]{64}"}
+    keys = {"repository": r"[\w.-]+/[\w.-]+", "tag": r"(?!.*\.\.)[\w.+-]+(/[\w.+-]+)*", "file": r"[\w.+-]+\.kpkg", "sha256": r"[0-9a-f]{64}"}
 
     def valid(value, *names):
         return isinstance(value, dict) and all(isinstance(value.get(name), str) and re.fullmatch(keys[name], value[name], re.A) for name in names)
 
-    if not valid(source, "repository", "tag") or sorted(source) != ["packages", "repository", "tag"]:
+    if not isinstance(source, dict) or sorted(source) != ["packages", "repository", "tag"]:
         raise Error(f"{where}: source には repository・tag・packages が必要")
+    for name in ("repository", "tag"):
+        if not valid(source, name):
+            raise Error(f"{where}: {name} に使えない文字があります")
     packages = source["packages"]
     if not isinstance(packages, dict) or not packages or packages.keys() - set(ARCHES):
         raise Error(f"{where}: packages は {', '.join(ARCHES)} ごとに書く")
     if not all(valid(package, "file", "sha256") and len(package) == 2 for package in packages.values()):
-        raise Error(f"{where}: packages には file と sha256 が必要")
+        raise Error(f"{where}: packages には file（英数字と _ . + - で、最後は .kpkg）と sha256 が必要")
 
 
 def load(app):
@@ -219,21 +224,41 @@ def inspect(path, app, arch):
     }
 
 
+def mirrors(app, name):
+    """公開したときにこのリポジトリのリリースへ写したファイルの URL。新しい順"""
+    repository = os.environ.get("GITHUB_REPOSITORY", "avaice/kingy-apps")
+    builds = sorted((build for other, build in release_tags() if other == app), reverse=True)
+    return [f"{GITHUB}/{repository}/releases/download/{app}-{build}/{name}" for build in builds]
+
+
+def download_package(url, path, sha256):
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response, path.open("wb") as file:
+            shutil.copyfileobj(response, file, 1 << 20)
+    except OSError as error:
+        raise Error(f"{url}: {error}") from error
+    with path.open("rb") as file:
+        if hashlib.file_digest(file, "sha256").hexdigest() != sha256:
+            raise Error(f"{url}: sha256 が違います")
+
+
 def fetch_external(app, source):
     """リリースの .kpkg を取り、{CPU: (ファイル, inspect の結果)} を返す"""
     files = {}
     for arch, package in sorted(source["packages"].items()):
         path = EXTERNAL / app / f"{app}_{arch}.kpkg"
         path.parent.mkdir(parents=True, exist_ok=True)
-        url = f"{GITHUB}/{source['repository']}/releases/download/{source['tag']}/{package['file']}"
+        url = f"{GITHUB}/{source['repository']}/releases/download/{urllib.parse.quote(source['tag'])}/{urllib.parse.quote(package['file'])}"
         try:
-            with urllib.request.urlopen(url, timeout=30) as response, path.open("wb") as file:
-                shutil.copyfileobj(response, file, 1 << 20)
-        except OSError as error:
-            raise Error(f"{url}: {error}") from error
-        with path.open("rb") as file:
-            if hashlib.file_digest(file, "sha256").hexdigest() != package["sha256"]:
-                raise Error(f"{url}: sha256 が違います")
+            download_package(url, path, package["sha256"])
+        except Error as error:
+            # 元のリリースが消えても、写したものがあれば続ける
+            for mirror in mirrors(app, path.name):
+                with contextlib.suppress(Error):
+                    download_package(mirror, path, package["sha256"])
+                    break
+            else:
+                raise error
         files[arch] = path, inspect(path, app, arch)
     first, *others = [(info["name"], info["permissions"]) for _, info in files.values()]
     if any(other != first for other in others):
@@ -241,11 +266,27 @@ def fetch_external(app, source):
     return files
 
 
-def run_test(app):
+def source_changed(app, source, base):
+    result = subprocess.run(["git", "show", f"{base}:apps/{app}/store.json"], capture_output=True, text=True)
+    return result.returncode != 0 or json.loads(result.stdout).get("source") != source
+
+
+def test_external(app, source, base):
+    files = fetch_external(app, source)
+    if all(info["format"] == package_format() for _, info in files.values()):
+        return
+    message = f"{app}: 今の Kingy が読み込めない形式の .kpkg です"
+    if base and source_changed(app, source, base):
+        raise Error(message)
+    # Kingy を新しくしただけなら、止めない
+    print(f"::warning::{message}")
+
+
+def run_test(app, base):
     print(f"test: {app}", flush=True)
     _, store = load(app)
     if "source" in store:
-        fetch_external(app, store["source"])
+        test_external(app, store["source"], base)
         return
     with test_server(APPS / app):
         result = subprocess.run([TOOLS / "apprun", stage(app), "--test", "--out", (OUT / "test" / app).resolve()])
@@ -334,13 +375,17 @@ def fetch(url, initial):
     return catalog
 
 
+def release_tags():
+    """これまでに公開した (アプリ, ビルド番号)"""
+    matches = (TAG.fullmatch(line.split("\t")[1]) for line in git("ls-remote", "--tags", "--refs", "origin").splitlines())
+    return [(match[1], int(match[2])) for match in matches if match]
+
+
 def released():
     """これまでに使ったビルド番号の最大。アプリを消して作り直しても、番号は戻らない"""
     builds = {}
-    for line in git("ls-remote", "--tags", "--refs", "origin").splitlines():
-        if match := TAG.fullmatch(line.split("\t")[1]):
-            app, build = match[1], int(match[2])
-            builds[app] = max(builds.get(app, 0), build)
+    for app, build in release_tags():
+        builds[app] = max(builds.get(app, 0), build)
     return builds
 
 
@@ -456,6 +501,7 @@ def main():
     commands.add_parser("check")
     test = commands.add_parser("test")
     test.add_argument("apps", nargs="+")
+    test.add_argument("--base")
     planning = commands.add_parser("plan")
     planning.add_argument("--url", required=True)
     planning.add_argument("--initial", action="store_true")
@@ -470,7 +516,7 @@ def main():
             check()
         elif args.command == "test":
             for app in args.apps:
-                run_test(app)
+                run_test(app, args.base)
         elif args.command == "changed":
             print(" ".join(changed_since(args.base)))
         elif args.command == "plan":

@@ -31,4 +31,4 @@ jobs:
 
       - name: Test changed apps
         if: steps.apps.outputs.changed
-        run: python3 tools/catalog.py test ${{ steps.apps.outputs.changed }}
+        run: python3 tools/catalog.py test ${{ steps.apps.outputs.changed }} --base HEAD^1
