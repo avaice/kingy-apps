@@ -1,6 +1,6 @@
 // 街の状態と、ファイルの読み書き
 export const GRASS = 0, WATER = 1, TREE = 2;
-export const NONE = 0, ROAD = 1, HOME = 2, SHOP = 3, FACTORY = 4, COAL = 5, SOLAR = 6, PARK = 7, SCHOOL = 8, HOSPITAL = 9, FIRE = 10, WHEEL = 11, TOWER = 12, AVENUE = 13, SUBWAY = 14;
+export const NONE = 0, ROAD = 1, HOME = 2, SHOP = 3, FACTORY = 4, COAL = 5, SOLAR = 6, PARK = 7, SCHOOL = 8, HOSPITAL = 9, FIRE = 10, WHEEL = 11, TOWER = 12, AVENUE = 13, SUBWAY = 14, STADIUM = 15, CASTLE = 16, SPACE = 17;
 
 // 届いている施設（Fields.cover のビット）
 export const BIT_PARK = 1, BIT_SCHOOL = 2, BIT_HOSPITAL = 4, BIT_FIRE = 8;
@@ -37,7 +37,11 @@ export const KINDS: readonly Kind[] = [
   kind("tower", 30000, 150, { size: 2, use: 40, radius: 12, cover: BIT_PARK, rank: 4 }),
   kind("avenue", 40, 2, { rank: 1 }),
   kind("subway", 2500, 100, { use: 10, rank: 3, radius: 5 }),
+  kind("stadium", 150000, 500, { size: 3, use: 60, radius: 14, cover: BIT_PARK, rank: 4 }),
+  kind("castle", 400000, 800, { size: 3, use: 40, radius: 14, cover: BIT_PARK, rank: 5 }),
+  kind("space", 1000000, 1500, { size: 3, use: 120, radius: 14, cover: BIT_PARK, rank: 5 }),
 ];
+export const MONUMENTS = [STADIUM, CASTLE, SPACE];
 export const BRIDGE_COST: Record<number, number> = { [ROAD]: 60, [AVENUE]: 200 };
 export const TREE_COST = 5;
 
@@ -63,6 +67,8 @@ export interface Town {
   tax: number; // %
   rank: number;
   random: number; // 乱数の状態
+  task: string; // お題。自由に遊ぶ街なら ""
+  stars: number; // お題でとった星。まだなら 0
   terrain: Uint8Array;
   kind: Uint8Array;
   level: Uint8Array;
@@ -77,7 +83,7 @@ const SIZE = 64;
 function empty(size: number): Town {
   const n = size * size;
   return {
-    size, month: 0, step: 0, money: 20000, tax: 9, rank: 0, random: 1,
+    size, month: 0, step: 0, money: 20000, tax: 9, rank: 0, random: 1, task: "", stars: 0,
     terrain: new Uint8Array(n), kind: new Uint8Array(n), level: new Uint8Array(n), origin: Uint32Array.from({ length: n }, (_, i) => i),
   };
 }
@@ -106,7 +112,7 @@ function noise(town: Town, cell: number): (x: number, y: number) => number {
   };
 }
 
-export function generate(seed: number, size = SIZE): Town {
+export function generate(seed: number, size = SIZE, island = false): Town {
   const town = empty(size);
   town.random = (seed >>> 0) || 1;
   for (let i = 0; i < 8; i++) random(town); // 小さな種でも散らばるように、初めの値を捨てる
@@ -117,7 +123,8 @@ export function generate(seed: number, size = SIZE): Town {
     for (let x = 0; x < size; x++) {
       const [along, across] = flip ? [y, x] : [x, y];
       const river = Math.abs(across - from - (bend(along, 0) - 0.5) * size * 0.45) < 1.6 + bend(along, 12);
-      const water = river || lake(x, y) > 0.86;
+      const sea = Math.hypot(x - size / 2, y - size / 2) / size > 0.2 + bend(x, y) * 0.16;
+      const water = island ? sea : river || lake(x, y) > 0.86;
       town.terrain[y * size + x] = water ? WATER : wood(x, y) * 0.7 + grain(x, y) * 0.3 > 0.6 ? TREE : GRASS;
     }
   }
@@ -147,7 +154,7 @@ export function neighbors(size: number, i: number): number[] {
 // 地図は 1 マス 1 文字。人が読めて、直せる
 const LAND = ".~^"; // 草、水、木
 const LOTS: Record<number, string> = { [HOME]: "0123", [SHOP]: "4567", [FACTORY]: "89AB" };
-const BUILDINGS: Record<number, string> = { [COAL]: "C", [SOLAR]: "S", [PARK]: "p", [SCHOOL]: "E", [HOSPITAL]: "H", [FIRE]: "F", [WHEEL]: "W", [TOWER]: "T", [SUBWAY]: "U" };
+const BUILDINGS: Record<number, string> = { [COAL]: "C", [SOLAR]: "S", [PARK]: "p", [SCHOOL]: "E", [HOSPITAL]: "H", [FIRE]: "F", [WHEEL]: "W", [TOWER]: "T", [SUBWAY]: "U", [STADIUM]: "D", [CASTLE]: "L", [SPACE]: "R" };
 const ROADS: Record<number, string> = { [ROAD]: "=#", [AVENUE]: "+%" }; // 陸、橋
 const REST = "_"; // 大きな建物の、奥以外のマス
 
@@ -167,9 +174,9 @@ function code(town: Town, i: number): string {
 }
 
 export function serialize(town: Town): string {
-  const { size, month, step, money, tax, rank } = town;
+  const { size, month, step, money, tax, rank, task, stars } = town;
   const rows = Array.from({ length: size }, (_, y) => Array.from({ length: size }, (_, x) => code(town, y * size + x)).join(""));
-  return `${JSON.stringify({ format: 1, month, step, money, tax, rank, random: town.random, map: rows }, null, 1)}\n`;
+  return `${JSON.stringify({ format: 1, month, step, money, tax, rank, random: town.random, ...(task === "" ? {} : { task, stars }), map: rows }, null, 1)}\n`;
 }
 
 // 読めなければ null
@@ -185,10 +192,11 @@ export function parse(text: string): Town | null {
   const size = rows.length;
   if (size < MIN_SIZE || size > MAX_SIZE || !rows.every(row => typeof row === "string" && row.length === size)) return null;
   const whole = (v: unknown, min: number, max: number): boolean => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
-  const { month, step, money, tax, rank } = data;
+  const { month, step, money, tax, rank, task = "", stars = 0 } = data;
   if (!whole(month, 0, 1e9) || !whole(step, 0, STEPS - 1) || !Number.isFinite(money) || !whole(tax, 0, MAX_TAX)
-    || !whole(rank, 0, RANKS.length - 1) || !whole(data.random, 1, 2 ** 32 - 1)) return null;
-  const town = { ...empty(size), month, step, money, tax, rank, random: data.random as number };
+    || !whole(rank, 0, RANKS.length - 1) || !whole(data.random, 1, 2 ** 32 - 1)
+    || typeof task !== "string" || !whole(stars, 0, 3)) return null;
+  const town = { ...empty(size), month, step, money, tax, rank, random: data.random as number, task, stars };
   const chars = rows.join("");
   const taken = new Uint8Array(size * size);
   for (let i = 0; i < chars.length; i++) {

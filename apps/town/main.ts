@@ -3,10 +3,13 @@ import * as saves from "./saves.ts";
 import { complaints } from "./mood.ts";
 import { advance, budget, type Event as TownEvent, Fields, jammed, missing, PEOPLE, powerFor, ratingFor, REACH, refresh, trouble, workers } from "./sim.ts";
 import {
-  AVENUE, COAL, FACTORY, FIRE, generate, HOME, HOSPITAL, isLot, isRoad, KINDS, MAX_LEVEL, NONE, PARK, RANKS, ROAD, SCHOOL, SHOP, SOLAR, SUBWAY, TOWER, type Town, TREE_COST, WATER, WHEEL,
+  AVENUE, CASTLE, COAL, FACTORY, FIRE, generate, HOME, HOSPITAL, isLot, isRoad, KINDS, MAX_LEVEL, NONE, PARK, RANKS, ROAD, SCHOOL, SHOP, SOLAR, SPACE, STADIUM, SUBWAY, TOWER, type Town, TREE_COST, WATER, WHEEL,
 } from "./town.ts";
 import { crowd, roomOf } from "./traffic.ts";
 import { $, ask, busy, closeMenu, type List, make, menu, menuKey, type MenuItem, message, os, showMenu, type Slider, t } from "./ui.ts";
+import {
+  achieve, banned, finish, type Goal, rankFor, reached, RECORD_IDS, startTask, taskOf, TASKS, valueOf,
+} from "./tasks.ts";
 import {
   drive, lookAt, lookFromMini, middle, moveBy, type Overlay, pointOf, type Point, redraw, redrawOver, redrawTiles, resize, reveal, SCALES, setZoom, show, tileAt, view, ZOOMS,
 } from "./view.ts";
@@ -19,11 +22,12 @@ const TICK = 50, SAVE_EVERY = 30000, NEWS_TIME = 8000;
 // 道具と、選ぶキー
 const TOOLS: [tool: Tool, key: string][] = [
   ["look", "V"], ["clear", "X"], [ROAD, "R"], [AVENUE, "A"], [SUBWAY, "U"], [HOME, "H"], [SHOP, "C"], [FACTORY, "I"], [COAL, "P"], [SOLAR, "O"], [PARK, "K"], ["tree", "T"], [SCHOOL, "S"], [FIRE, "F"], [HOSPITAL, "M"], [WHEEL, "W"],
-  [TOWER, "Y"],
+  [TOWER, "Y"], [STADIUM, "D"], [CASTLE, "Q"], [SPACE, "N"],
 ];
 const OVERLAYS: [overlay: Exclude<Overlay, "">, key: string][] = [["traffic", "J"], ["mood", "G"], ["smoke", "L"]];
 const idOf = (tool: Tool): string => (typeof tool === "number" ? KINDS[tool].id : tool);
-const rankOf = (tool: Tool): number => (typeof tool === "number" ? KINDS[tool].rank : 0);
+const rankOf = (tool: Tool): number => (typeof tool === "number" ? rankFor(town, tool) : 0);
+const forbidden = (tool: Tool): boolean => typeof tool === "number" && banned(town, tool);
 
 // ---- 状態 ----
 let town: Town;
@@ -39,7 +43,7 @@ let saveFailed = false;
 const number = (n: number): string => String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+$)/g, ",");
 const dollars = (n: number): string => `${Math.round(n) < 0 ? "-" : ""}$${number(n)}`;
 const signed = (n: number): string => `${n < 0 ? "" : "+"}${dollars(n)}`;
-const locked = (kind: Tool): boolean => rankOf(kind) > town.rank;
+const locked = (kind: Tool): boolean => forbidden(kind) || rankOf(kind) > town.rank;
 
 // ---- 表示 ----
 function render(): void {
@@ -69,12 +73,15 @@ function render(): void {
     row.lastElementChild!.textContent = priceOf(kind);
   }
   showInfo();
+  renderTask();
 }
 
 function priceOf(kind: Tool): string {
   if (kind === "look" || kind === "clear") return "";
+  if (forbidden(kind)) return t("banned");
   if (locked(kind)) return t("needPeople", { n: number(RANKS[rankOf(kind)].people) });
-  return dollars(kind === "tree" ? TREE_COST : KINDS[kind].cost);
+  const cost = kind === "tree" ? TREE_COST : KINDS[kind].cost;
+  return cost >= 1e6 ? `$${cost / 1e6}M` : dollars(cost);
 }
 
 // 選んでいるマスの様子
@@ -135,21 +142,84 @@ function info(): string {
   return describe(view.cursor);
 }
 
+type News = [title: string, text: string];
 let newsTimer = 0;
+let passing = false; // 見せているのが、火事やストライキか
+let lastTrouble: News | null = null;
+const waiting: News[] = [];
+
+// 達成したことは、順にすべて見せる
 function news(title: string, text = ""): void {
+  if (newsTimer === 0 || passing) showNews([title, text], false);
+  else waiting.push([title, text]);
+}
+
+// 火事やストライキは続けて起きるので、最後の 1 つだけ見せる
+function troubleNews(title: string, text = ""): void {
+  if (newsTimer === 0 || passing) showNews([title, text], true);
+  else lastTrouble = [title, text];
+}
+
+function clearNews(): void {
+  clearTimeout(newsTimer);
+  newsTimer = 0;
+  waiting.length = 0;
+  lastTrouble = null;
+  $("news").className = "";
+}
+
+function showNews([title, text]: News, isTrouble: boolean): void {
   const box = $("news");
+  clearTimeout(newsTimer);
+  passing = isTrouble;
   box.replaceChildren(make("b", "", title), ...(text === "" ? [] : [make("div", "", text)]));
   box.className = "open";
-  clearTimeout(newsTimer);
-  newsTimer = window.setTimeout(() => { box.className = ""; }, NEWS_TIME);
+  newsTimer = window.setTimeout(() => {
+    newsTimer = 0;
+    const next = waiting.shift(), trouble = lastTrouble;
+    if (next) return showNews(next, false);
+    lastTrouble = null;
+    if (trouble) showNews(trouble, true);
+    else box.className = "";
+  }, waiting.length > 0 ? NEWS_TIME / 2 : NEWS_TIME);
 }
 
 function report(event: TownEvent): void {
-  if (event.type === "fire") return news(t("burned", { kind: t(KINDS[event.kind].id) }));
-  if (event.type === "strike") return news(t("strike"), t("strikeLost", { cost: dollars(event.lost) }));
+  if (event.type === "fire") return troubleNews(t("burned", { kind: t(KINDS[event.kind].id) }));
+  if (event.type === "strike") return troubleNews(t("strike"), t("strikeLost", { cost: dollars(event.lost) }));
   const { id, prize } = RANKS[event.rank];
-  const opened = TOOLS.filter(([kind]) => rankOf(kind) === event.rank).map(([kind]) => t(idOf(kind)));
+  const opened = TOOLS.filter(([kind]) => rankOf(kind) === event.rank && !forbidden(kind)).map(([kind]) => t(idOf(kind)));
   news(t("ranked", { rank: t(id), prize: dollars(prize) }), opened.length > 0 ? t("unlocked", { list: opened.join(t("comma")) }) : "");
+}
+
+// ---- お題と記録 ----
+const starsOf = (n: number): string => "★".repeat(n) + "☆".repeat(3 - n);
+const goalText = (goal: Goal, value: number): string => t(`goal-${goal}`, { n: goal === "money" ? dollars(value) : number(value) });
+
+function renderTask(): void {
+  const task = taskOf(town), box = $("task");
+  box.className = task ? "open" : "";
+  if (!task) return;
+  const year = Math.floor(town.month / 12) + 1, left = task.years.findIndex(until => year <= until);
+  const limit = town.stars > 0 ? starsOf(town.stars) : left < 0 ? starsOf(1) : `${starsOf(3 - left)} ${t("untilYear", { n: task.years[left] })}`;
+  box.replaceChildren(make("b", "", t(`task-${task.id}`)), ...task.goals.map(goal => {
+    const row = make("div", reached(town, fields, goal) ? "goal done" : "goal"), now = valueOf(town, fields, goal[0]);
+    row.append(make("span", "", goalText(...goal)), make("small", "", goal[0] === "money" ? dollars(now) : number(now)));
+    return row;
+  }), make("div", "limit", limit));
+}
+
+function judge(): void {
+  const got = finish(town, fields);
+  if (got > 0) news(t("taskDone", { name: t(`task-${town.task}`) }), starsOf(got));
+  for (const id of achieve(town, fields)) news(t("recorded", { name: t(`record-${id}`) }));
+  saves.saveAwards();
+}
+
+function openRecords(): void {
+  const had = saves.loadAwards().records;
+  $("records-rows").replaceChildren(...RECORD_IDS.map(id => make("div", had[id] ? "record done" : "record", t(`record-${id}`))));
+  openDialog("records", () => {});
 }
 
 // ---- 時間 ----
@@ -170,6 +240,7 @@ function tick(): void {
     // 月が変わると、停電などの印がどこでも変わりうる
     if (town.month !== month) {
       changed.push(...signsChanged());
+      judge();
       if (view.overlay !== "") redrawOver();
     }
     if (changed.length > 0) redrawTiles(changed);
@@ -290,7 +361,7 @@ function start(next: Town, file: string): void {
   rest = 0;
   saved = performance.now();
   saveFailed = false;
-  $("news").className = "";
+  clearNews();
   show(town, fields);
   shown = signs();
   if (locked(tool)) tool = "look";
@@ -333,11 +404,32 @@ async function askName(title: string, name: string): Promise<string | null> {
 
 const seed = (): number => Math.floor(Math.random() * 2 ** 32);
 
-async function newTown(): Promise<void> {
-  const name = await askName(t("newTitle"), saves.nameOf(saves.freshPath(t("newName"))));
-  if (name === null || !(await settle())) return;
-  start(generate(seed()), saves.freshPath(name));
-  save();
+const maps = $("new-list") as List; // 初めの行は自由な街、続きはお題
+
+function renderMaps(): void {
+  const task = TASKS[maps.selected - 1], rows: HTMLElement[] = [];
+  if (task) {
+    if (task.id === "small") rows.push(make("div", "", t("quarter")));
+    rows.push(...task.goals.map(goal => make("div", "", goalText(...goal))));
+    if (task.banned) rows.push(make("div", "", t("bannedKinds", { list: task.banned.map(k => t(KINDS[k].id)).join(t("comma")) })));
+    rows.push(...task.years.map((n, i) => make("div", "limit", `${starsOf(3 - i)} ${t("untilYear", { n })}`)));
+  }
+  $("new-text").replaceChildren(...rows);
+}
+
+function newTown(): void {
+  const got = saves.loadAwards().stars;
+  maps.replaceChildren(make("k-item", "", t("free")), ...TASKS.map(({ id }) => make("k-item", "", `${starsOf(got[id] ?? 0)} ${t(`task-${id}`)}`)));
+  maps.selected = 0;
+  renderMaps();
+  openDialog("new", async () => {
+    const task = TASKS[maps.selected - 1];
+    const name = await askName(t("newTitle"), saves.nameOf(saves.freshPath(t(task ? `task-${task.id}` : "newName"))));
+    if (name === null || !(await settle())) return;
+    start(task ? startTask(task) : generate(seed()), saves.freshPath(name));
+    save();
+  });
+  maps.focus();
 }
 
 async function renameTown(): Promise<void> {
@@ -426,13 +518,13 @@ function visit(at: number, overlay: Overlay): void {
 }
 
 function openMood(): void {
-  const { approval, parts, voices, high, low, best, worst, gapLoss, taxLoss } = fields.mood;
+  const { approval, parts, voices, high, low, best, worst, gapLoss, taxLoss, pride } = fields.mood;
   const rows = parts.map(({ part, score }) => {
     const voice = voices.find(v => v.part === part);
     return moodRow(t(part), score * 100, voice ? t("upsetPeople", { n: number(voice.people) }) : "", voice?.at ?? -1, part === "commute" ? "traffic" : part === "nature" ? "smoke" : "mood");
   });
   $("mood-approval").replaceChildren(make("span", "", t("approval")), make("b", "", fields.people > 0 ? `${Math.round(approval)}%` : "-"),
-    ...[["gapEffect", gapLoss], ["taxEffect", taxLoss]].filter(([, loss]) => Math.round(loss as number) !== 0).map(([id, loss]) => make("small", "", t(id as string, { n: `${(loss as number) > 0 ? "-" : "+"}${number(loss as number)}` }))));
+    ...[["gapEffect", gapLoss], ["taxEffect", taxLoss], ["prideEffect", -pride]].filter(([, loss]) => Math.round(loss as number) !== 0).map(([id, loss]) => make("small", "", t(id as string, { n: `${(loss as number) > 0 ? "-" : "+"}${number(loss as number)}` }))));
   $("mood-rows").replaceChildren(...(fields.people > 0 ? rows : []));
   $("mood-areas").replaceChildren(...(best >= 0 ? [moodRow(t("bestArea"), high, "", best, "mood"), moodRow(t("worstArea"), low, "", worst, "mood")] : []));
   openDialog("mood", () => {});
@@ -486,18 +578,24 @@ $("open-delete").textContent = t("deleteButton");
 $("budget-ok").textContent = t("ok");
 $("mood-cap").textContent = t("citizensTitle");
 $("mood-ok").textContent = t("close");
-for (const id of ["budget", "open", "mood"]) {
+$("records-cap").textContent = t("recordsTitle");
+$("records-ok").textContent = t("close");
+$("new-cap").textContent = t("newTitle");
+$("new-ok").textContent = t("ok");
+for (const id of ["budget", "open", "mood", "records", "new"]) {
   $(`${id}-x`).addEventListener("click", () => closeDialog?.(false));
   $(`${id}-ok`).addEventListener("click", () => {
     if (!$(`${id}-ok`).hasAttribute("disabled")) closeDialog?.(true);
   });
 }
-for (const id of ["budget", "open"]) {
+for (const id of ["budget", "open", "new"]) {
   $(`${id}-cancel`).textContent = t("cancel");
   $(`${id}-cancel`).addEventListener("click", () => closeDialog?.(false));
 }
 slider.addEventListener("input", renderBudget);
 townList.addEventListener("change", renderList);
+maps.addEventListener("change", renderMaps);
+maps.addEventListener("open", () => closeDialog?.(true));
 townList.addEventListener("open", () => closeDialog?.(true));
 $("open-delete").addEventListener("click", () => {
   if (!$("open-delete").hasAttribute("disabled")) void deleteTown();
@@ -540,12 +638,13 @@ function showTown(): void {
 
 const MENUS: Record<string, () => MenuItem[]> = {
   game: () => [
-    { label: t("new"), key: "Ctrl+N", run: () => void newTown() },
+    { label: t("new"), key: "Ctrl+N", run: newTown },
     { label: t("open"), key: "Ctrl+O", run: openTown },
     { label: t("rename"), key: "F2", run: () => void renameTown() },
     "-",
     { label: t("budget"), key: "B", run: openBudget },
     { label: t("citizens"), key: "E", run: openMood },
+    { label: t("records"), run: openRecords },
     "-",
     ...SPEEDS.map((id, i): MenuItem => ({ label: t(id), key: i === 0 ? "Space" : String(i), on: speed === i, run: () => (i === 0 ? togglePause() : setSpeed(i)) })),
     "-",
@@ -734,7 +833,7 @@ function walk(name: string, extend: boolean): void {
 }
 
 const CTRL: Record<string, () => void> = {
-  n: () => void newTown(), o: openTown, z: undo, y: redo, "+": () => zoomBy(1), "=": () => zoomBy(1), ";": () => zoomBy(1), "-": () => zoomBy(-1),
+  n: newTown, o: openTown, z: undo, y: redo, "+": () => zoomBy(1), "=": () => zoomBy(1), ";": () => zoomBy(1), "-": () => zoomBy(-1),
 };
 const KEYS: Record<string, () => void> = {
   " ": togglePause, 1: () => setSpeed(1), 2: () => setSpeed(2), 3: () => setSpeed(3), b: openBudget, e: openMood, F2: () => void renameTown(), Home: showTown,
@@ -774,7 +873,7 @@ function key(e: KeyboardEvent): boolean {
 document.addEventListener("keydown", (e: KeyboardEvent) => {
   if (closeDialog && busy.count === 1) {
     if (e.key === "Escape") closeDialog(false);
-    else if (e.key === "Enter" && (e.target as Element).tagName !== "K-BUTTON" && e.target !== townList) closeDialog(true);
+    else if (e.key === "Enter" && (e.target as Element).tagName !== "K-BUTTON" && e.target !== townList && e.target !== maps) closeDialog(true);
     return;
   }
   if (busy.count) return;

@@ -1,6 +1,6 @@
 // 街が育つ仕組み
 import {
-  BIT_FIRE, BIT_HOSPITAL, BIT_PARK, BIT_SCHOOL, COAL, FACTORY, FIRE, footprint, HOME, isLot, isRoad, KINDS, MAX_LEVEL, neighbors, NONE, random, RANKS, SHOP, STEPS, TOWER,
+  BIT_FIRE, BIT_HOSPITAL, BIT_PARK, BIT_SCHOOL, CASTLE, COAL, FACTORY, FIRE, footprint, HOME, isLot, isRoad, KINDS, MAX_LEVEL, neighbors, NONE, random, RANKS, SHOP, SPACE, STADIUM, STEPS, TOWER,
   type Town, TREE, WATER, WHEEL,
 } from "./town.ts";
 import { FAIR, type Mood, rate as rateTown } from "./mood.ts";
@@ -17,6 +17,8 @@ const SMOKE = [0, 9, 13, 16];
 const COAL_SMOKE = 45, SMOKE_RADIUS = 6, PARK_CLEAN = 10, PARK_CLEAN_RADIUS = 3, TREE_CLEAN = 1.5;
 export const REACH = 2; // 道路が届くマス数
 const TAX_PER_HEAD = 0.035; // 1人から、税率 1% ごとに毎月入る額
+
+const SIGHTS: Record<number, number> = { [WHEEL]: 60, [TOWER]: 200, [STADIUM]: 400, [CASTLE]: 600, [SPACE]: 800 }; // 呼ぶ客
 
 // 住宅が各レベルになれる公害の上限（これ未満）
 const CLEAN = [Infinity, 40, 25, 15];
@@ -48,10 +50,10 @@ export class Fields {
   load: Float32Array; // 道路と駅を通る人
   time: Float32Array; // 住宅から仕事までの遠さ
   served: Float32Array; // 学校と病院の範囲に住む人
-  mood: Mood = { approval: FAIR, rating: FAIR, high: 0, low: 0, gap: 0, gapLoss: 0, taxLoss: 0, best: -1, worst: -1, parts: [], voices: [], homes: new Float32Array(0), score: () => ({ commute: 0, shopping: 0, nature: 0, education: 0, health: 0, safety: 0 }) };
+  mood: Mood = { approval: FAIR, rating: FAIR, high: 0, low: 0, gap: 0, gapLoss: 0, taxLoss: 0, pride: 0, best: -1, worst: -1, parts: [], voices: [], homes: new Float32Array(0), score: () => ({ commute: 0, shopping: 0, nature: 0, education: 0, health: 0, safety: 0 }) };
   people = 0;
   jobs: Record<number, number> = { [SHOP]: 0, [FACTORY]: 0 };
-  sights = 0; // 観覧車とタワーが呼ぶ客
+  sights = 0; // 名所が呼ぶ客
   demand: Record<number, number> = { [HOME]: 0, [SHOP]: 0, [FACTORY]: 0 }; // -1〜1
 
   constructor(n: number) {
@@ -206,7 +208,7 @@ function count(town: Town, f: Fields): void {
     const k = town.kind[i], level = town.level[i];
     if (k === HOME) f.people += PEOPLE[level];
     else if (k === SHOP || k === FACTORY) f.jobs[k] += JOBS[k][level];
-    else if (town.origin[i] === i && f.powered[i]) f.sights += k === WHEEL ? 60 : k === TOWER ? 200 : 0;
+    else if (town.origin[i] === i && f.powered[i]) f.sights += SIGHTS[k] ?? 0;
   }
 }
 

@@ -1,5 +1,5 @@
 // マスと建物の絵。斜め上から見た形で、1 マスは 64×32（拡大率 1 のとき）
-import { COAL, FACTORY, FIRE, HOME, HOSPITAL, KINDS, PARK, SCHOOL, SHOP, SOLAR, SUBWAY, TOWER, WHEEL } from "./town.ts";
+import { CASTLE, COAL, FACTORY, FIRE, HOME, HOSPITAL, KINDS, PARK, SCHOOL, SHOP, SOLAR, SPACE, STADIUM, SUBWAY, TOWER, WHEEL } from "./town.ts";
 
 export const HALF_W = 32, HALF_H = 16;
 export const TALLEST = 150; // いちばん高い建物の、地面からの高さ
@@ -403,6 +403,89 @@ const DRAW: Record<number, (p: Pen) => void> = {
     c.stroke();
     p.tree(0.14, 0.92, 0.5);
   },
+  [STADIUM](p) {
+    lot(p, PAVE, 3);
+    const { c } = p, [x, y] = p.at(1.5, 1.5, 0);
+    const ring = (color: string, h: number, rx: number, ry: number): void => p.oval(color, 1.5, 1.5, h, rx, ry);
+    const g = c.createLinearGradient(x - 84, 0, x + 84, 0);
+    g.addColorStop(0, "#f2f4f5");
+    g.addColorStop(1, "#a9b1b8");
+    c.fillStyle = g;
+    c.beginPath(); // 外の壁
+    c.ellipse(x, y, 76, 38, 0, 0, Math.PI);
+    c.lineTo(x - 84, y - 30);
+    c.lineTo(x + 84, y - 30);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = "#7d8790";
+    c.lineWidth = 1.2;
+    c.beginPath();
+    for (let i = 1; i < 16; i++) {
+      const a = i * Math.PI / 16;
+      c.moveTo(x + Math.cos(a) * 76, y + Math.sin(a) * 38);
+      c.lineTo(x + Math.cos(a) * 84, y - 30 + Math.sin(a) * 42);
+    }
+    c.stroke();
+    ring("#ffffff", 30, 84, 42);
+    ring("#c9d0d6", 30, 78, 38);
+    ring("#3f7fc4", 28, 70, 33); // 客席
+    ring("#e0574a", 23, 60, 27);
+    ring("#5fae57", 17, 49, 21);
+    c.strokeStyle = "#ffffff";
+    c.lineWidth = 1.2;
+    c.beginPath();
+    c.ellipse(x, y - 17, 40, 16, 0, 0, Math.PI * 2);
+    c.moveTo(x - 20, y - 31);
+    c.lineTo(x + 20, y - 3);
+    c.stroke();
+    for (const [u, v] of [[0.3, 2.7], [2.7, 0.3], [2.75, 2.75]]) p.tree(u, v, 0.8);
+  },
+  [CASTLE](p) {
+    lot(p, "#93b87d", 3);
+    for (const [u, v] of [[0.3, 2.2], [0.35, 2.7], [2.2, 0.3], [2.7, 0.35], [2.75, 1.2], [1.2, 2.75]]) p.tree(u, v, 0.85, u > 2.4);
+    p.box("#9a978e", 0.45, 0.45, 2.55, 2.55, 0, 18, "#c9c6bb"); // 石垣
+    for (const h of [6, 12]) {
+      p.line("#7d7a72", 0.8, [0.45, 2.55, h], [2.55, 2.55, h]);
+      p.line("#65625b", 0.8, [2.55, 2.55, h], [2.55, 0.45, h]);
+    }
+    const tile = "#4a5a68", wall = "#f4f2ea";
+    for (const [inset, h, rows] of [[0.7, 18, 7], [0.92, 48, 5], [1.12, 76, 3]]) {
+      const [a, b] = [inset, 3 - inset];
+      p.box(wall, a, a, b, b, h, h + 20);
+      p.windows("#5b5148", a, a, b, b, h + 5, h + 17, rows, 1, 5);
+      p.hip(tile, a - 0.12, a - 0.12, b + 0.12, b + 0.12, h + 20, h > 70 ? 24 : 16);
+    }
+    p.line("#e8b93c", 3, [1.5, 1.5, 118], [1.5, 1.5, 126]);
+    p.left("#6b4a32", 1.3, 1.7, 2.55, 0, 13);
+  },
+  [SPACE](p) {
+    lot(p, CONCRETE, 3);
+    p.box("#eef1f3", 0.2, 0.2, 1.2, 1.3, 0, 58); // 組み立て棟
+    p.left("#3f7fc4", 0.3, 0.55, 1.3, 6, 52);
+    p.left("#c5ccd2", 0.65, 1.1, 1.3, 0, 48);
+    p.box("#dfe4e7", 0.2, 1.7, 1.0, 2.7, 0, 16);
+    p.windows(GLASS, 0.2, 1.7, 1.0, 2.7, 3, 15, 6, 1);
+    p.oval("#f7f8f9", 0.6, 2.1, 22, 11, 9);
+    p.floor("#8e9296", 1.45, 1.2, 2.85, 2.6);
+    p.floor("#e8c84a", 1.55, 1.3, 2.75, 2.5);
+    p.floor("#8e9296", 1.6, 1.35, 2.7, 2.45);
+    p.box("#c9503f", 1.72, 1.5, 1.92, 1.7, 0, 116); // 発射塔
+    for (let h = 14; h < 116; h += 17) p.line("#7d2d22", 1, [1.72, 1.7, h], [1.92, 1.7, h + 14], [1.92, 1.5, h]);
+    p.line("#c9503f", 3, [1.9, 1.6, 92], [2.2, 1.9, 92]);
+    for (const [u, v] of [[2.05, 2.1], [2.4, 1.75]]) p.tube("#f0f2f3", u, v, 5, 4, 62, "#e0703a");
+    p.tube("#f7f8f9", 2.22, 1.92, 9, 4, 100);
+    p.tube("#3a4048", 2.22, 1.92, 9.2, 66, 72);
+    const { c } = p, [x, y] = p.at(2.22, 1.92, 100);
+    for (const [side, color] of [[-1, "#ffffff"], [1, "#b9c0c6"]] as [number, string][]) {
+      c.fillStyle = color;
+      c.beginPath();
+      c.moveTo(x, y - 30);
+      c.quadraticCurveTo(x + side * 9, y - 16, x + side * 9, y);
+      c.lineTo(x, y + 4);
+      c.closePath();
+      c.fill();
+    }
+  },
   [WHEEL](p) {
     lot(p, "#cfe0b8", 2);
     p.floor("#e8d9c0", 0.3, 0.86, 1.94, 1.14);
@@ -498,7 +581,7 @@ function sprite(key: string, n: number, tall: number, draw: (p: Pen) => void): S
   return made;
 }
 
-const HEIGHTS: Record<number, number> = { [HOME]: 108, [SHOP]: 146, [FACTORY]: 56, [COAL]: 108, [SOLAR]: 16, [PARK]: 24, [SCHOOL]: 52, [HOSPITAL]: 78, [FIRE]: 52, [WHEEL]: 118, [TOWER]: 148, [SUBWAY]: 32 };
+const HEIGHTS: Record<number, number> = { [HOME]: 108, [SHOP]: 146, [FACTORY]: 56, [COAL]: 108, [SOLAR]: 16, [PARK]: 24, [SCHOOL]: 52, [HOSPITAL]: 78, [FIRE]: 52, [WHEEL]: 118, [TOWER]: 148, [SUBWAY]: 32, [STADIUM]: 62, [CASTLE]: 132, [SPACE]: 146 };
 const LEVEL_HEIGHTS: Record<number, number[]> = { [HOME]: [0, 32, 50, 108], [SHOP]: [0, 28, 50, 146], [FACTORY]: [0, 40, 56, 40] };
 
 export const building = (k: number, level: number, seed: number): Sprite =>
