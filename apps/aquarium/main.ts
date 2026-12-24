@@ -1,6 +1,6 @@
-import { drop, step, type Point } from "./fish.ts";
+import { drop, pellets, step, type Point } from "./fish.ts";
 import { changeWater, clean, create, dayOf, eat, fullness, hungry, leave, load, save, stage, type Tank, weak } from "./tank.ts";
-import { area, bubble, draw as drawView, during, lighten, ready, seen, touch } from "./view.ts";
+import { area, bubble, draw as drawView, during, lighten, ready, seen, stuck, touch } from "./view.ts";
 
 interface Progress extends HTMLElement { value: number }
 interface Choice { label: string; value: string }
@@ -141,6 +141,8 @@ function draw(now: number): void {
 
   murk += Math.max(-dt / 2, Math.min(dt / 2, 1 - clean(tank, time) - murk));
   drawView(now, dt, hour < 6 || hour >= 18, size, Math.round(murk * MURKS) / MURKS);
+  // 前の絵は、開き直すと捨てられる
+  if (stuck() && pellets.length === 0 && !unsaved) location.reload();
 }
 
 // ---- 起動 ----

@@ -47,6 +47,7 @@ let scene: Scene = { time: "", stage: -1 }; // 描いている絵
 let coming = scene; // 読んでいる絵
 let since = 0;
 let short = false; // 空きメモリが足りず、続きを読めずにいる
+let switched = false; // 昼と夜か大きさが変わった。外した前の絵は、まだ webview のメモリに残っていることがある
 let dialogs = 0; // 開いているダイアログの数
 let every = 1; // 背景を何コマおきに再生するか
 let loop = 0; // 続けて再生できる背景のコマ数
@@ -137,6 +138,7 @@ function choose(night: boolean, stage: number): void {
   const pictures = list(pick({ time, stage }), { time, stage });
   const first = pictures.slice(0, scene.time ? FIRST + FRONT.length : FIRST);
   if (changed) {
+    switched = scene.time !== "";
     coming = { time, stage };
     want(first, false);
   }
@@ -295,5 +297,7 @@ export function lighten(): void {
 }
 
 export const ready = (): boolean => (queue.length === 0 || short) && loaded.size === kept.size;
+// 前の絵がメモリをふさいでいて、続きを読めない
+export const stuck = (): boolean => short && switched && dialogs === 0;
 export const seen = (): boolean => $("fish").style.display === "block";
 export const area = { width: WIDTH, height: HEIGHT };
