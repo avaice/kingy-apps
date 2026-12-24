@@ -10,6 +10,7 @@ export const SIZES = [0.516, 0.688, 0.86]; // 育ち具合ごとの大きさ。�
 const SURFACE = 24, FLOOR = 404;
 const LIPS = 109; // 体の中心から口まで
 const BODY = { left: 130, top: 78, bottom: 66 }; // 体の中心から、壁・水面・砂までにあける幅
+const TAIL = 94; // 体の中心から、尾の下の端まで
 const SINK = 20;
 const MELT = 20; // 砂に落ちたえさが溶けるまで
 const PELLETS_MAX = 20;
@@ -17,7 +18,7 @@ const CRUISE = 48, SLOW = 16, CHASE = 130;
 const NEAR = 14; // 目ざす所に着いたとみなす距離
 const STILL = 14; // その場にとどまっているとみなす速さ
 const HOVER = 0.42, BITE = 1.5; // とどまる動きと、えさを吸い込む動きの、1 秒に進む割合
-const GULP = 0.36; // 吸い込む動きの中で、えさが口に入るとき
+const SUCK = 0.12, GULP = 0.36; // 吸い込む動きの中で、えさを引き寄せ始めるときと、えさが口に入るとき
 
 export const pellets: Pellet[] = [];
 // 向きは right、回っている間は turn。away: -1(奥へ向かう)〜1(手前へ向かう)、near: 0(奥)〜1(手前)、phase: 動きの一周 0〜1、pitch: 下を向いた角度
@@ -63,12 +64,8 @@ function sink(dt: number): number {
 // 体の中心から見た口の位置
 const mouth = (size: number, right: boolean): Point => ({ x: (right ? 1 : -1) * Math.cos(fish.pitch) * LIPS * size, y: Math.sin(fish.pitch) * LIPS * size });
 
-// 口からえさまでの距離
-function gap(size: number): number {
-  if (!chased) return Infinity;
-  const lips = mouth(size, fish.right);
-  return Math.hypot(chased.x - fish.x - lips.x, chased.y - fish.y - lips.y);
-}
+// 体を傾けないときは、尾が水槽の下にはみ出さない高さまでしか下りない
+const lowest = (size: number): number => (flat ? HEIGHT - TAIL * size : FLOOR + 10);
 
 // 泳いで行く所と、そのとき下を向く角度
 function aim(size: number, right: boolean): { to: Point | null; pitch: number } {
@@ -76,7 +73,13 @@ function aim(size: number, right: boolean): { to: Point | null; pitch: number } 
   // 砂の上のえさは、逆立ちするように食べる
   const pitch = flat ? 0 : clamp((chased.y - FLOOR + 70 * size) / (70 * size), 0, 1) * 0.65;
   const lips = mouth(size, right);
-  return { to: { x: chased.x - lips.x, y: chased.y - lips.y }, pitch };
+  return { to: { x: chased.x - lips.x, y: Math.min(chased.y - lips.y, lowest(size)) }, pitch };
+}
+
+// えさを吸い込める所までの距離
+function gap(size: number): number {
+  const { to } = aim(size, fish.right);
+  return chased && to ? Math.hypot(to.x - fish.x, to.y - fish.y) : Infinity;
 }
 
 // 1 コマ進める。食べた粒と、溶けた粒の数を返す
@@ -148,7 +151,7 @@ export function step(dt: number, stage: number, hungry: boolean, weak: boolean, 
   speed.x += (forward - speed.x) * ease;
   speed.y += (vy - speed.y) * ease;
   fish.x = clamp(fish.x + speed.x * dt, Math.min(low.x, fish.x), Math.max(high.x, fish.x));
-  fish.y = clamp(fish.y + speed.y * dt, SURFACE + 20, FLOOR + 10);
+  fish.y = clamp(fish.y + speed.y * dt, SURFACE + 20, Math.max(lowest(size), fish.y));
 
   const tilt = pitch > 0 && distance < 90 ? pitch : clamp(Math.atan2(speed.y, Math.abs(speed.x) + 30) * 0.7, -0.4, 0.4);
   if (!flat) fish.pitch += (tilt - fish.pitch) * (1 - Math.exp(-dt * 5));
@@ -157,10 +160,16 @@ export function step(dt: number, stage: number, hungry: boolean, weak: boolean, 
   fish.near = clamp(fish.near + fish.away * Math.abs(speed.x) / CRUISE * 0.16 * dt, 0, 1);
 
   if (chased && !fish.turn) {
-    if (fish.move === "bite" && fish.phase >= GULP && gap(size) < 16 + 20 * size) {
-      pellets.splice(pellets.indexOf(chased), 1);
-      chased = null;
-      result.eaten = 1;
+    if (fish.move === "bite" && fish.phase >= SUCK && gap(size) < 16 + 20 * size) {
+      if (fish.phase < GULP) {
+        const lips = mouth(size, fish.right), pull = 1 - Math.exp(-dt * 25);
+        chased.x += (fish.x + lips.x - chased.x) * pull;
+        chased.y += (fish.y + lips.y - chased.y) * pull;
+      } else {
+        pellets.splice(pellets.indexOf(chased), 1);
+        chased = null;
+        result.eaten = 1;
+      }
     }
   } else if (goal && Math.abs(dx) < NEAR && Math.abs(dy) < NEAR) {
     goal = null;

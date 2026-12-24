@@ -309,7 +309,7 @@ def rock(name, at, size, seed, mat, squash=(1, 1, 1), rot=0.0):
 
 
 def branch(points, radii, seed, mat, ns=260, na=48):
-    c = fm.curve(points)
+    c = fm.rows3(points)
     t = np.linspace(0, 1, ns)
     p = c(t)
     rad = fm.spline(np.linspace(0, 1, len(radii)), np.array(radii, float), t)
