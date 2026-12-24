@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """catalog.py の試験。Kingy のツールの代わりに、中身をつなげるだけのものを使う"""
+import hashlib
 import http.server
 import json
 import os
@@ -31,6 +32,18 @@ def png(width, height):
     return b"\x89PNG\r\n\x1a\n" + struct.pack(">I4sII", 13, b"IHDR", width, height)
 
 
+def kpkg(name, arch, body=b""):
+    """アプリだけの .kpkg（kingy/crates/kpkg）"""
+    header = bytearray(112)
+    header[:5] = b"KNGY\x06"
+    header[8:16] = struct.pack("<Q", 0x40000000 if arch == "x86" else 0x8000000000)
+    header[16] = 3
+    header[24:28] = b"Game"
+    app = bytes(header) + body
+    table = 18 + len(name) + 11
+    return struct.pack("<4sBBIII", b"KPKG", 1, len(name), table, table + len(app), 1) + name.encode() + struct.pack("<BHII", 0, 0, table, len(app)) + app
+
+
 class CatalogTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -39,7 +52,6 @@ class CatalogTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", "--bare", self.root.parent / "origin"], check=True)
         subprocess.run(["git", "init", "-q", self.root], check=True)
         self.git("remote", "add", "origin", "../origin")
-        self.write("tools/catalog.py", SOURCE.read_text(encoding="utf-8"))
         self.write("kingy/webapps/memo/app.json", "{}")
         self.format(6)
         for name, script in (("pack", PACK), ("kingy-sdk", SDK)):
@@ -47,13 +59,14 @@ class CatalogTest(unittest.TestCase):
             (self.root / "build/tools" / name).chmod(0o755)
         self.write(".gitignore", "/build\n")
         self.published = (404, b"")
+        self.releases = {}
         self.signature = b""
         self.key = KEY
         test = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                status, data = test.published
+                status, data = (200, test.releases[self.path]) if self.path in test.releases else test.published
                 if self.path.split("?")[0].endswith(".sig"):
                     status, data = (200, test.signature) if test.signature else (404, b"")
                 self.send_response(status)
@@ -68,6 +81,8 @@ class CatalogTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.url = f"http://127.0.0.1:{server.server_port}/catalog.json"
+        source = SOURCE.read_text(encoding="utf-8")
+        self.write("tools/catalog.py", source.replace('GITHUB = "https://github.com"', f'GITHUB = "http://127.0.0.1:{server.server_port}"'))
 
     def git(self, *args):
         config = ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
@@ -90,6 +105,18 @@ class CatalogTest(unittest.TestCase):
         self.write(f"apps/{name}/index.html", name)
         self.write(f"apps/{name}/test.json", "{}")
 
+    def external(self, name, tag, **files):
+        """ほかのリポジトリのリリースに files（CPU: .kpkg の中身）を置き、それを指すアプリを作る"""
+        packages = {}
+        for arch, data in files.items():
+            self.releases[f"/x/{name}/releases/download/{tag}/{arch}.kpkg"] = data
+            packages[arch] = {"file": f"{arch}.kpkg", "sha256": hashlib.sha256(data).hexdigest()}
+        store = {"version": "1.0", "category": "game", "description": {"en": "A", "ja": "あ"}}
+        store["source"] = {"repository": f"x/{name}", "tag": tag, "packages": packages}
+        self.write(f"apps/{name}/store.json", json.dumps(store))
+        self.write(f"apps/{name}/icon.png", png(32, 32))
+        return store
+
     def run_tool(self, *args):
         env = {key: value for key, value in os.environ.items() if key != "GITHUB_OUTPUT" and "proxy" not in key.lower()}
         env["GITHUB_REPOSITORY"] = "o/r"
@@ -111,7 +138,10 @@ class CatalogTest(unittest.TestCase):
         if deploy:
             self.published = (200, data)
             self.signature = (self.root / "build/site/catalog.json.sig").read_bytes()
-        return {entry["id"]: entry for entry in json.loads(data)["apps"]}, tags
+        catalog = json.loads(data)
+        self.assertTrue(all("package" in entry for entry in catalog["apps"]))
+        self.assertTrue(all("packages" in entry for entry in catalog["native"]))
+        return {entry["id"]: entry for entry in catalog["apps"] + catalog["native"]}, tags
 
     def assert_stops(self, message):
         result = self.run_tool("plan", "--url", self.url)
@@ -217,6 +247,51 @@ socket.create_connection(("127.0.0.1", int(open("port").read())))
             socket.create_connection(("127.0.0.1", int((self.root / "port").read_text())))
         self.write("apps/a/test/server.py", "")
         self.assertIn("を動かせません", self.run_tool("test", "a").stderr)
+
+    def test_external_app(self):
+        small, large = kpkg("game", "x86"), kpkg("game", "x86_64", bytes(9 << 20))
+        self.app("a")
+        self.external("game", "v1", x86=small, x86_64=large)
+        first, tags = self.publish()
+        self.assertEqual(tags, ["a-1", "game-1"])
+        self.assertEqual(self.run_tool("test", "game").returncode, 0)
+        game = first["game"]
+        self.assertEqual((game["build"], game["name"], game["permissions"]), (1, {"en": "Game", "ja": "Game"}, ["Read", "Write"]))
+        package = game["packages"]["x86_64"]
+        self.assertEqual(package["url"], "https://github.com/o/r/releases/download/game-1/game_x86_64.kpkg")
+        self.assertEqual((package["size"], package["format"]), (len(large), 6))
+        self.assertEqual(package["chunks"], [hashlib.sha256(large[at:at + package["chunk"]]).hexdigest() for at in range(0, len(large), package["chunk"])])
+        self.assertEqual((self.root / "build/packages/game-1/game_x86.kpkg").read_bytes(), small)
+        # 作り直すのは、中身が変わったときだけ
+        self.format(7)
+        self.releases.clear()
+        second, tags = self.publish()
+        self.assertEqual((second["game"], tags), (game, []))
+        self.external("game", "v1.1", x86=small, x86_64=large)
+        third, tags = self.publish()
+        self.assertEqual((third["game"]["build"], third["game"]["packages"], tags), (1, game["packages"], []))
+        self.external("game", "v2", x86=small, x86_64=kpkg("game", "x86_64"))
+        fourth, tags = self.publish()
+        self.assertEqual((fourth["game"]["build"], tags), (2, ["game-2"]))
+
+    def test_external_package_is_checked(self):
+        good = kpkg("game", "x86")
+        for data, message in [
+            (kpkg("other", "x86"), "識別名が other"),
+            (kpkg("game", "x86_64"), "x86 のアプリではありません"),
+            (good + b"x", "Kingy のパッケージではありません"),
+            (good[:30], "壊れています"),
+            (b"", "壊れています"),
+        ]:
+            self.external("game", "v1", x86=data)
+            self.assertIn(message, self.run_tool("test", "game").stderr)
+        store = self.external("game", "v1", x86=good)
+        self.assertEqual(self.run_tool("test", "game").returncode, 0)
+        self.releases = {path: kpkg("game", "x86", b"x") for path in self.releases}
+        self.assertIn("sha256 が違います", self.run_tool("test", "game").stderr)
+        for broken in ({"tag": "../v1"}, {"repository": "x"}, {"packages": {}}, {"packages": {"arm": store["source"]["packages"]["x86"]}}, {"packages": {"x86": {"file": "a.kpkg"}}}, {"extra": 1}):
+            self.write("apps/game/store.json", json.dumps(store | {"source": store["source"] | broken}))
+            self.assertIn("apps/game", self.run_tool("check").stderr, broken)
 
     def test_check(self):
         self.app("good")
