@@ -1,5 +1,6 @@
 {
   "size": [860, 540],
+  "argument": "test/contacts.csv",
   "steps": [
     "wait 200", "shot empty",
     "key Ctrl+n", "text 1000005", "key Tab", "text Marunouchi 1-2-10", "key Tab", "text Sunny Heights A-203", "key Tab 4", "text Yamada", "key Tab", "text Taro", "key Tab 2", "text Hanako", "wait 100",
@@ -12,14 +13,18 @@
     "click #search", "text acme", "wait 100", "key Ctrl+a", "key Delete", "wait 600",
     "key Ctrl+p", "wait 1000",
     "click #save-pdf", "wait 200", "shot save", "key Enter", "wait 1000",
-    "click #save-pdf", "wait 200", "key Enter", "wait 200", "key Esc", "wait 100", "key Esc", "wait 100"
+    "click #save-pdf", "wait 200", "key Enter", "wait 200", "key Esc", "wait 100", "key Esc", "wait 100",
+    "click #import", "wait 200", "click #file-up", "click #file-field", "text tests", "key Enter", "text atena", "key Enter", "text test", "key Enter", "text contacts.csv", "wait 100", "shot open", "key Enter", "wait 300", "shot import",
+    "click .column:nth-child(8)", "key Tab", "key Home", "wait 100", "shot unset", "key Down 3", "wait 100", "click .column:nth-child(9)", "click #import-next", "wait 100", "shot second", "click #import-ok", "wait 600", "shot imported", "click .person:nth-child(4) .box", "wait 600",
+    "click #import", "wait 200", "text contacts.csv", "key Enter", "wait 200", "click #import-ok", "wait 200", "shot known", "key Enter", "wait 200",
+    "click #save-pdf", "wait 200", "click #file-up", "click #file-up", "click #file-up", "click #file-field", "key Ctrl+a", "text documents", "key Enter", "wait 100", "key Esc", "wait 100"
   ],
   "expect": [
-    {"text": "#s-count", "is": "Recipients: 2"},
-    {"text": "#s-chosen", "is": "To print: 1"},
+    {"text": "#s-count", "is": "Recipients: 4"},
+    {"text": "#s-chosen", "is": "To print: 2"},
     {"text": "#s-state", "is": ""},
-    {"text": "#rows .sel span", "is": "Yamada Taro"},
+    {"text": "#rows .sel span", "is": "鈴木 次郎"},
     {"text": "#file-list k-item", "is": "Postcards.pdf"},
-    {"file": "appdata/atena/book.json", "is": "{\"people\":[{\"zip\":\"1000005\",\"address1\":\"Marunouchi 1-2-10\",\"address2\":\"Sunny Heights A-203\",\"company\":\"\",\"family\":\"Yamada\",\"given\":\"Taro\",\"dept\":\"\",\"post\":\"\",\"honor\":\"様\",\"joints\":[{\"name\":\"Hanako\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"}],\"print\":true},{\"zip\":\"530-0001\",\"address1\":\"Umeda 3-1\",\"address2\":\"\",\"company\":\"ACME\",\"family\":\"\",\"given\":\"\",\"dept\":\"Sales\",\"post\":\"\",\"honor\":\"御中\",\"joints\":[{\"name\":\"\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"}],\"print\":false}],\"sender\":{\"zip\":\"2310017\",\"address1\":\"Minato 1-1\",\"address2\":\"\",\"company\":\"\",\"family\":\"Tanaka\",\"given\":\"Ichiro\",\"joints\":[\"\",\"\",\"\"],\"print\":true},\"options\":{\"kanji\":true,\"right\":-1.5,\"down\":0,\"zipRight\":0,\"zipDown\":2}}"}
+    {"file": "appdata/atena/book.json", "is": "{\"people\":[{\"zip\":\"1000005\",\"address1\":\"Marunouchi 1-2-10\",\"address2\":\"Sunny Heights A-203\",\"company\":\"\",\"family\":\"Yamada\",\"given\":\"Taro\",\"dept\":\"\",\"post\":\"\",\"honor\":\"様\",\"joints\":[{\"name\":\"Hanako\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"}],\"print\":true},{\"zip\":\"530-0001\",\"address1\":\"Umeda 3-1\",\"address2\":\"\",\"company\":\"ACME\",\"family\":\"\",\"given\":\"\",\"dept\":\"Sales\",\"post\":\"\",\"honor\":\"御中\",\"joints\":[{\"name\":\"\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"}],\"print\":false},{\"zip\":\"0600001\",\"address1\":\"北海道札幌市中央区北一条西1-2-3\",\"address2\":\"サニーハイツ203\",\"company\":\"\",\"family\":\"山田\",\"given\":\"太郎\",\"dept\":\"\",\"post\":\"\",\"honor\":\"様\",\"joints\":[{\"name\":\"花子\",\"honor\":\"様\"},{\"name\":\"一郎\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"}],\"print\":true},{\"zip\":\"5300001\",\"address1\":\"大阪府大阪市北区梅田3-1-1\",\"address2\":\"\",\"company\":\"\",\"family\":\"鈴木\",\"given\":\"次郎\",\"dept\":\"\",\"post\":\"\",\"honor\":\"様\",\"joints\":[{\"name\":\"\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"}],\"print\":false}],\"sender\":{\"zip\":\"2310017\",\"address1\":\"Minato 1-1\",\"address2\":\"\",\"company\":\"\",\"family\":\"Tanaka\",\"given\":\"Ichiro\",\"joints\":[\"\",\"\",\"\"],\"print\":true},\"options\":{\"kanji\":true,\"right\":-1.5,\"down\":0,\"zipRight\":0,\"zipDown\":2}}"}
   ]
 }

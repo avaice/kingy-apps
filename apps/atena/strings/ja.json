@@ -17,5 +17,11 @@
   "badName": "この名前は使えません", "userSpace": "ユーザー領域", "usbDrive": "USB ドライブ",
   "loadFailed": "住所録を読み込めませんでした", "saveFailed": "保存できませんでした", "askClose": "住所録を保存できていません。閉じますか？",
   "askOverwrite": "住所録がほかのウィンドウで変更されています。上書きしますか？", "overwriteYes": "上書き", "reload": "読み直す",
-  "noPrint": "印刷アプリを開けませんでした"
+  "noPrint": "印刷アプリを開けませんでした",
+  "import": "読み込み...", "importTitle": "CSV から読み込み", "openButton": "開く", "noFile": "ファイルがありません", "noRead": "ファイルを読み込めませんでした", "noRows": "読み込める行がありません",
+  "importTitled": "1 行目は見出し", "columnName": "列", "columnText": "例", "columnTo": "読み込み先", "column": "列 {n}", "prev": "前へ", "next": "次へ",
+  "importCount": "読み込む宛先: {n}", "importAdded": "追加した宛先: {n}", "importKnown": "既にあるため追加しなかった宛先: {n}", "importDropped": "連名が 3 人を超え、一部を省いた宛先: {n}",
+  "to_none": "読み込まない", "to_zip": "郵便番号", "to_address1": "住所 1", "to_address2": "住所 2", "to_name": "姓名", "to_family": "姓", "to_given": "名", "to_honor": "敬称",
+  "to_company": "会社名", "to_dept": "部署", "to_post": "役職", "to_joint0": "連名 1", "to_honor0": "連名 1 の敬称", "to_joint1": "連名 2", "to_honor1": "連名 2 の敬称", "to_joint2": "連名 3", "to_honor2": "連名 3 の敬称",
+  "to_workZip": "会社の郵便番号", "to_workAddress1": "会社の住所 1", "to_workAddress2": "会社の住所 2"
 }

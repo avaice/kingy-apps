@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="style.css">
 <div id="app">
   <div id="toolbar">
-    <k-button id="add" data-t="add"></k-button><k-button id="delete" data-t="delete"></k-button>
+    <k-button id="add" data-t="add"></k-button><k-button id="delete" data-t="delete"></k-button><k-button id="import" data-t="import"></k-button>
     <div class="fill"></div>
     <k-button id="save-pdf" data-t="savePdf"></k-button><k-button id="print" data-t="print"></k-button>
   </div>
@@ -59,10 +59,28 @@
   <div id="status"><span id="s-count"></span><span id="s-chosen"></span><span id="s-state"></span></div>
 </div>
 <div class="veil" id="file-veil"><div class="dialog" id="file-dlg"><div class="dlg-in">
-  <div class="dlg-title"><span data-t="saveTitle"></span><span class="dlg-x" id="file-x">×</span></div>
+  <div class="dlg-title"><span id="file-title"></span><span class="dlg-x" id="file-x">×</span></div>
   <div id="file-where"><span id="file-path"></span><div class="tool" id="file-up"><img src="icons/up-16.png" width="16" height="16" alt=""></div></div>
   <k-list id="file-list"></k-list>
   <div id="file-name"><span data-t="fileName"></span><k-field id="file-field"></k-field></div>
-  <div class="dlg-buttons"><k-button id="file-ok" data-t="saveButton"></k-button><k-button id="file-cancel" data-t="cancel"></k-button></div>
+  <div class="dlg-buttons"><k-button id="file-ok"></k-button><k-button id="file-cancel" data-t="cancel"></k-button></div>
+</div></div></div>
+<div class="veil" id="import-veil"><div class="dialog" id="import-dlg"><div class="dlg-in">
+  <div class="dlg-title"><span data-t="importTitle"></span><span class="dlg-x" id="import-x">×</span></div>
+  <div id="import-body">
+    <div id="import-left">
+      <k-checkbox id="import-titled" data-t="importTitled"></k-checkbox>
+      <div id="import-table">
+        <div id="import-head"><span data-t="columnName"></span><span data-t="columnText"></span><span data-t="columnTo"></span></div>
+        <div id="import-rows" tabindex="0"></div>
+      </div>
+    </div>
+    <k-list id="import-to"></k-list>
+    <div id="import-right">
+      <canvas id="import-card"></canvas>
+      <div id="import-pager"><k-button id="import-prev" data-t="prev"></k-button><span id="import-at"></span><k-button id="import-next" data-t="next"></k-button></div>
+    </div>
+  </div>
+  <div class="dlg-buttons"><span id="import-count"></span><k-button id="import-ok" data-t="add"></k-button><k-button id="import-cancel" data-t="cancel"></k-button></div>
 </div></div></div>
 <script type="module" src="main.ts"></script>

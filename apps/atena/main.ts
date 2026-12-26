@@ -1,6 +1,9 @@
 import { HOME, HONORS, JOINTS, fullName, load, makeHome, narrow, newBook, newPerson, outdated, parseOffset, save, zipDigits, type Book, type Options, type Person } from "./book.ts";
+import { keyOf } from "./columns.ts";
+import { decodeText, parseCsv } from "./csv.ts";
 import { drawCard, measure } from "./draw.ts";
 import { cancelFile, chooseFile, choosing } from "./files.ts";
+import { cancelImport, chooseColumns, importing } from "./importer.ts";
 import { HEIGHT, WIDTH, layout } from "./layout.ts";
 import { makePdf } from "./pdf.ts";
 import { $, busy, make, message, os, t } from "./ui.ts";
@@ -64,22 +67,22 @@ function drawPeople(): void {
   });
   $("rows").replaceChildren(...shown.map((p, i) => {
     const row = make("div", p === chosen ? "person sel" : "person");
-    const check = document.createElement("k-checkbox") as HTMLElement & { checked: boolean };
-    check.setAttribute("tabindex", "-1");
-    check.checked = p.print;
-    check.addEventListener("change", () => {
-      p.print = check.checked;
-      changed();
-      drawCounts();
-    });
     row.dataset.at = String(i);
-    row.append(check, make("span", "", labelOf(p)));
+    row.append(make("div", p.print ? "box on" : "box"), make("span", "", labelOf(p))); // k-checkbox は、スクロールすると一覧の外にも描かれる
     return row;
   }));
   drawCounts();
 }
 
 const rowOf = (p: Person | null): HTMLElement | null => (p === null || !shown.includes(p) ? null : $("rows").children[shown.indexOf(p)] as HTMLElement);
+
+function toggle(p: Person): void {
+  p.print = !p.print;
+  const box = rowOf(p)?.querySelector(".box");
+  if (box) box.className = p.print ? "box on" : "box";
+  drawCounts();
+  changed();
+}
 
 function drawCounts(): void {
   const count = book.people.filter(p => p.print).length;
@@ -127,14 +130,59 @@ async function remove(): Promise<void> {
   $("rows").focus();
 }
 
+// CSV から宛先を加える
+async function importCsv(): Promise<void> {
+  if (busy.count > 0) return;
+  const path = await chooseFile(null);
+  if (path === null) return;
+  const bytes = os.readBytes(path);
+  if (bytes === null) return void await message(t("noRead"));
+  const rows = parseCsv(decodeText(bytes));
+  if (rows.length === 0) return void await message(t("noRows"));
+  const readings = await chooseColumns(rows);
+  if (readings === null) return;
+  const known = new Set(book.people.map(keyOf));
+  const fresh = readings.filter(({ person }) => {
+    const key = keyOf(person);
+    return !known.has(key) && known.add(key);
+  });
+  const notes = [];
+  if (fresh.length < readings.length) notes.push(t("importKnown", { n: readings.length - fresh.length }));
+  const dropped = fresh.filter(reading => reading.dropped).length;
+  if (dropped > 0) notes.push(t("importDropped", { n: dropped }));
+  if (fresh.length > 0) {
+    book.people.push(...fresh.map(reading => reading.person));
+    $("search").value = "";
+    drawPeople();
+    choose(fresh[0].person);
+    changed();
+  }
+  $("rows").focus();
+  if (notes.length > 0) await message([t("importAdded", { n: fresh.length }), ...notes].join("\n"));
+}
+
 // ---- 入力欄 ----
+function setHonor(id: string, honor: string): void {
+  const select = $(id);
+  const options = HONORS.includes(honor) ? HONORS : [...HONORS, honor]; // CSV から読んだ敬称
+  if (select.children.length !== options.length || select.lastElementChild?.getAttribute("value") !== options[options.length - 1]) {
+    select.replaceChildren(...options.map(value => {
+      const option = make("option", "", value || t("none"));
+      option.setAttribute("value", value);
+      return option;
+    }));
+  }
+  select.value = honor;
+}
+
 function fillPerson(): void {
   for (const e of Array.from(document.querySelectorAll("[data-panel=to] k-field, [data-panel=to] k-select"))) (e as HTMLElement & { disabled: boolean }).disabled = chosen === null;
   const p = chosen ?? newPerson();
-  for (const key of [...PARTY, "dept", "post", "honor"] as const) $(`to-${key}`).value = p[key];
+  for (const key of [...PARTY, "dept", "post"] as const) $(`to-${key}`).value = p[key];
+  setHonor("to-honor", p.honor);
   p.joints.forEach((joint, i) => {
     $(`to-joint${i}`).value = joint.name;
-    $(`to-honor${i}`).value = joint.honor;
+    setHonor(`to-honor${i}`, joint.honor);
   });
 }
 
@@ -163,13 +211,6 @@ function shared(id: string, event: string, set: (value: string) => void): void {
   });
 }
 
-for (const id of ["to-honor", ...Array.from({ length: JOINTS }, (_, i) => `to-honor${i}`)]) {
-  $(id).replaceChildren(...HONORS.map(honor => {
-    const option = make("option", "", honor || t("none"));
-    option.setAttribute("value", honor);
-    return option;
-  }));
-}
 for (const key of [...PARTY, "dept", "post"] as const) person(`to-${key}`, "input", (p, value) => { p[key] = value; });
 person("to-honor", "change", (p, value) => { p.honor = value; });
 for (let i = 0; i < JOINTS; i++) {
@@ -246,6 +287,7 @@ async function savePdf(): Promise<void> {
 
 // ---- 操作 ----
 $("add").addEventListener("click", add);
+$("import").addEventListener("click", () => void importCsv());
 $("delete").addEventListener("click", () => void remove());
 $("print").addEventListener("click", () => void print());
 $("save-pdf").addEventListener("click", () => void savePdf());
@@ -259,29 +301,28 @@ $("rows").addEventListener("mousedown", (e: MouseEvent) => {
   const row = (e.target as HTMLElement).closest(".person") as HTMLElement | null;
   if (row) choose(shown[Number(row.dataset.at)]);
 });
+$("rows").addEventListener("click", (e: MouseEvent) => {
+  const target = e.target as HTMLElement;
+  if (target.classList.contains("box")) toggle(shown[Number((target.parentElement as HTMLElement).dataset.at)]);
+});
 $("rows").addEventListener("keydown", (e: KeyboardEvent) => {
   if (e.ctrlKey || e.altKey) return;
-  // チェックボックスにフォーカスがあれば、その行を動かす
-  const row = (e.target as HTMLElement).closest(".person") as HTMLElement | null;
-  if (row && shown[Number(row.dataset.at)] !== chosen) choose(shown[Number(row.dataset.at)]);
   const at = chosen === null ? -1 : shown.indexOf(chosen);
   const to: Record<string, number> = { ArrowUp: Math.max(0, at - 1), ArrowDown: Math.min(shown.length - 1, at + 1), Home: 0, End: shown.length - 1 };
   if (e.key in to) {
     if (shown.length > 0) choose(shown[to[e.key]]);
   } else if (e.key === " " && at >= 0) {
-    (rowOf(chosen)?.querySelector("k-checkbox") as HTMLElement & { checked: boolean }).checked = chosen!.print = !chosen!.print;
-    drawCounts();
-    changed();
+    toggle(chosen as Person);
   } else if (e.key === "Delete") void remove();
   else return;
   e.preventDefault();
 });
-// Tab で移る先に、一覧と選んでいるタブを入れ、行ごとのチェックボックスを除く
+// Tab で移る先に、一覧と選んでいるタブを入れる
 function moveFocus(by: number): void {
-  const root = $(choosing() ? "file-veil" : "app");
-  const stops = (Array.from(root.querySelectorAll("k-button, k-field, k-select, k-checkbox, k-list, #rows, .tab.on")) as (HTMLElement & { disabled?: boolean })[])
-    .filter(e => e.offsetWidth > 0 && !e.disabled && !e.closest(".person"));
-  const now = document.activeElement?.closest("#rows") ?? document.activeElement;
+  const root = $(choosing() ? "file-veil" : importing() ? "import-veil" : "app");
+  const stops = (Array.from(root.querySelectorAll("k-button, k-field, k-select, k-checkbox, k-list, #rows, #import-rows, .tab.on")) as (HTMLElement & { disabled?: boolean })[])
+    .filter(e => e.offsetWidth > 0 && !e.disabled);
+  const now = document.activeElement?.closest("#rows, #import-rows") ?? document.activeElement;
   const at = stops.indexOf(now as HTMLElement);
   stops[at < 0 && by < 0 ? stops.length - 1 : (at + by + stops.length) % stops.length].focus();
 }
@@ -296,12 +337,16 @@ function moveTab(by: number): void {
 document.addEventListener("keydown", (e: KeyboardEvent) => {
   if (e.key === "Tab" && !e.altKey) {
     if (!e.ctrlKey) moveFocus(e.shiftKey ? -1 : 1);
-    else if (!choosing()) moveTab(e.shiftKey ? -1 : 1);
+    else if (!choosing() && !importing()) moveTab(e.shiftKey ? -1 : 1);
   } else if (choosing()) {
     if (e.key !== "Escape") return;
     cancelFile();
+  } else if (importing()) {
+    if (e.key !== "Escape") return;
+    cancelImport();
   } else if (busy.count > 0 || !e.ctrlKey) return;
   else if (e.key.toLowerCase() === "n") add();
+  else if (e.key.toLowerCase() === "o") void importCsv();
   else if (e.key.toLowerCase() === "p") void print();
   else if (e.key.toLowerCase() === "f") $("search").focus();
   else if (e.key.toLowerCase() === "s") flush();
