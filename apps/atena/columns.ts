@@ -122,7 +122,7 @@ export function planOf(targets: Target[], titles: string[] | null): Plan {
 // 「・」は、外国人の名前の区切りでなければ分ける
 const splitNames = (text: string): string[] => text.split(/[、，,;／\/\r\n]|(?<![ァ-ヶー])・|・(?![ァ-ヶー])/).map(name => name.trim()).filter(Boolean);
 
-export interface Reading { person: Person; dropped: boolean } // dropped: 入りきらない連名があった
+export interface Reading { person: Person; filled: boolean; dropped: boolean } // filled: 住所がなく、郵便番号から補った。dropped: 入りきらない連名があった
 
 // 1 行を宛先にする。名前も会社も住所もなければ null
 export function read(row: string[], plan: Plan): Reading | null {
@@ -148,7 +148,6 @@ export function read(row: string[], plan: Plan): Reading | null {
   const atWork = noHome && work.join("") !== "";
   [p.address1, p.address2] = atWork ? work : home;
   p.zip = zipOf(atWork ? words("workZip") : words("zip") || (noHome ? words("workZip") : ""));
-  if (p.address1 + p.address2 === "") p.address1 = addressOf(p.zip);
   // 会社の住所が別にあれば、自宅あてに会社名は付けない
   if (noHome || fullName(p) === "" || !plan.columns.has("workAddress1") && !plan.columns.has("workAddress2")) {
     p.company = words("company");
@@ -168,7 +167,21 @@ export function read(row: string[], plan: Plan): Reading | null {
   joints.slice(0, JOINTS).forEach((joint, i) => { p.joints[i] = joint; });
 
   if (fullName(p) + p.company + p.address1 + p.address2 === "") return null;
-  return { person: p, dropped: joints.length > JOINTS || plan.extra.some(({ at, work }) => row[at] && (!work || atWork)) };
+  const found = p.address1 + p.address2 === "" ? addressOf(p.zip) : "";
+  p.address1 ||= found;
+  return { person: p, filled: found !== "", dropped: joints.length > JOINTS || plan.extra.some(({ at, work }) => row[at] && (!work || atWork)) };
 }
 
-export const keyOf = (p: Person): string => [p.family + p.given, p.company, fullName(p) === "" ? p.dept : "", zipDigits(p.zip), p.address1 + p.address2].join("\n").normalize("NFKC").replace(/ /g, "");
+const join = (parts: string[]): string => parts.join("\n").normalize("NFKC").replace(/ /g, "");
+const nameKey = (p: Person): string => join([p.family + p.given, p.company, fullName(p) === "" ? p.dept : "", zipDigits(p.zip)]);
+const keyOf = (p: Person): string => `${nameKey(p)}\n${join([p.address1 + p.address2])}`;
+
+// people にまだないもの。住所を補ったものは、住所を比べない
+export function freshOf(readings: Reading[], people: Person[]): Reading[] {
+  const names = new Set(people.map(nameKey));
+  const known = new Set(people.map(keyOf));
+  return readings.filter(({ person, filled }) => {
+    const key = keyOf(person);
+    return !(filled && names.has(nameKey(person))) && !known.has(key) && known.add(key);
+  });
+}

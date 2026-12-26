@@ -1,5 +1,5 @@
 import { HOME, HONORS, JOINTS, fullName, load, makeHome, narrow, newBook, newPerson, outdated, parseOffset, parseSize, save, zipDigits, type Book, type Person, type Sender } from "./book.ts";
-import { keyOf } from "./columns.ts";
+import { freshOf } from "./columns.ts";
 import { decodeText, parseCsv } from "./csv.ts";
 import { drawCard, measure, setFace } from "./draw.ts";
 import { cancelFile, chooseFile, choosing } from "./files.ts";
@@ -146,11 +146,7 @@ async function importCsv(): Promise<void> {
   await loadZip();
   const readings = await chooseColumns(rows);
   if (readings === null) return;
-  const known = new Set(book.people.map(keyOf));
-  const fresh = readings.filter(({ person }) => {
-    const key = keyOf(person);
-    return !known.has(key) && known.add(key);
-  });
+  const fresh = freshOf(readings, book.people);
   const notes = [];
   if (fresh.length < readings.length) notes.push(t("importKnown", { n: readings.length - fresh.length }));
   const dropped = fresh.filter(reading => reading.dropped).length;
@@ -253,13 +249,26 @@ for (const key of NUMBER_KEYS) {
 // 7 桁そろったら、住所 1 が空か、前に補った住所のままのときだけ補う
 function completeZip(side: string, get: () => Person | Sender | null): void {
   const filled = new WeakMap<Person | Sender, string>();
-  $(`${side}-zip`).addEventListener("focusin", () => void loadZip());
+  // 読み込んだ CSV や保存した住所録で、前に補った住所も見分ける
+  $(`${side}-zip`).addEventListener("focusin", async () => {
+    const target = get();
+    const [zip, address] = [zipDigits(target?.zip ?? ""), target?.address1 ?? ""];
+    await loadZip();
+    if (target !== null && address !== "" && address === addressOf(zip)) filled.set(target, address);
+  });
   // Tab で入ると全部選ばれるので、続きを打てるように入れ直して、カーソルを後ろへ置く
   $(`${side}-address1`).addEventListener("focusin", () => {
     const target = get();
     if (target === null || target.address1 === "" || target.address1 !== filled.get(target)) return;
+    const address = target.address1;
     $(`${side}-address1`).value = "";
-    requestAnimationFrame(() => requestAnimationFrame(() => { $(`${side}-address1`).value = get()?.address1 ?? ""; }));
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (target.address1 !== address) { // 入れ直す前に打ったもの
+        target.address1 = address + target.address1;
+        changed();
+      }
+      if (get() === target) $(`${side}-address1`).value = target.address1;
+    }));
   });
   $(`${side}-zip`).addEventListener("input", async () => {
     const target = get();
@@ -269,7 +278,7 @@ function completeZip(side: string, get: () => Person | Sender | null): void {
     await loadZip();
     if (zipDigits(target.zip) !== zip || target.address1 !== "" && target.address1 !== filled.get(target)) return;
     const address = addressOf(zip);
-    if (address === "" || address === target.address1) return;
+    if (address === target.address1) return;
     filled.set(target, target.address1 = address);
     if (get() === target) $(`${side}-address1`).value = address;
     changed();

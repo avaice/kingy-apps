@@ -1,5 +1,5 @@
 {
-  "version": "1.3",
+  "version": "1.2",
   "category": "office",
   "description": {
     "en": "Keep an address book and print vertical addresses in Gothic or Mincho type on Japanese postcards (100 × 148 mm). Imports CSV files and fills in addresses from postal codes.",
