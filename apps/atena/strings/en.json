@@ -17,5 +17,11 @@
   "badName": "This name can't be used", "userSpace": "User space", "usbDrive": "USB drive",
   "loadFailed": "Couldn't load the address book", "saveFailed": "Couldn't save", "askClose": "The address book hasn't been saved. Close anyway?",
   "askOverwrite": "The address book was changed in another window. Overwrite it?", "overwriteYes": "Overwrite", "reload": "Reload",
-  "noPrint": "Couldn't open the Print app"
+  "noPrint": "Couldn't open the Print app",
+  "import": "Import...", "undoImport": "Undo Import...", "undoText": "Delete the {n} recipients added from the CSV file?", "importTitle": "Import from CSV", "openButton": "Open", "noFile": "File not found", "noRead": "Couldn't read the file", "noRows": "There are no rows to import",
+  "importTitled": "First row has column names", "columnName": "Column", "columnText": "Example", "columnTo": "Import as", "column": "Column {n}", "prev": "Back", "next": "Next",
+  "importCount": "Recipients to import: {n}", "importAdded": "Recipients added: {n}", "importKnown": "Already in the address book: {n}", "importDropped": "With more than 3 joint names (extra names left out): {n}",
+  "to_none": "Don't import", "to_zip": "Postal code", "to_address1": "Address 1", "to_address2": "Address 2", "to_name": "Full name", "to_family": "Last name", "to_given": "First name", "to_honor": "Honorific",
+  "to_company": "Company", "to_dept": "Department", "to_post": "Job title", "to_joint0": "Joint name 1", "to_honor0": "Honorific 1", "to_joint1": "Joint name 2", "to_honor1": "Honorific 2", "to_joint2": "Joint name 3", "to_honor2": "Honorific 3",
+  "to_workZip": "Work postal code", "to_workAddress1": "Work address 1", "to_workAddress2": "Work address 2"
 }
