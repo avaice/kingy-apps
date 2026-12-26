@@ -1,18 +1,20 @@
-// PDF の保存先を選ぶ
+// PDF の保存先と、読み込む CSV を選ぶ
 import { $, busy, make, message, os, t, type Entry, type List } from "./ui.ts";
 
 const START = "documents"; // 最初に開くフォルダ
 const NAME_MAX = 255;
 const EXTENSION = ".pdf";
+const TABLES = /\.(csv|tsv|txt)$/i;
 
 const list = document.getElementById("file-list") as List;
 let folder = START;
+let saving = true;
 let entries: (Entry & { path: string })[] = [];
 let answer: ((file: string | null) => void) | null = null;
 
 const parent = (path: string): string => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const join = (dir: string, name: string): string => (dir === "" ? name : `${dir}/${name}`);
-const matches = (name: string): boolean => name.toLowerCase().endsWith(EXTENSION);
+const matches = (name: string): boolean => (saving ? name.toLowerCase().endsWith(EXTENSION) : TABLES.test(name));
 
 function enter(dir: string): boolean {
   const found = os.readDir(dir);
@@ -29,12 +31,15 @@ function enter(dir: string): boolean {
   return true;
 }
 
-// 選んだファイルか、取り消したら null
-export function chooseFile(name: string): Promise<string | null> {
+// name は保存する名前。null なら、読み込むファイルを選ぶ。取り消したら null
+export function chooseFile(name: string | null): Promise<string | null> {
   return new Promise(resolve => {
     busy.count++;
+    saving = name !== null;
+    $("file-title").textContent = t(saving ? "saveTitle" : "importTitle");
+    $("file-ok").textContent = t(saving ? "saveButton" : "openButton");
     if (!enter(folder) && !(os.createDir(START) && enter(START))) enter("");
-    $("file-field").value = name;
+    $("file-field").value = name ?? "";
     $("file-veil").className = "veil open";
     $("file-field").focus();
     answer = file => {
@@ -53,12 +58,13 @@ function validName(name: string): boolean {
 async function confirm(): Promise<void> {
   const typed = $("file-field").value.trim();
   if (typed === "") return;
-  const hit = entries.find(e => e.dir && e.name.toLowerCase() === typed.toLowerCase());
-  if (hit) {
+  const hit = entries.find(e => (e.dir || !saving) && e.name.toLowerCase() === typed.toLowerCase());
+  if (hit?.dir) {
     enter(hit.path);
     $("file-field").value = "";
     return;
   }
+  if (!saving) return hit ? answer?.(hit.path) : void await message(t("noFile"));
   const name = matches(typed) ? typed : typed + EXTENSION;
   if (!validName(name)) return void await message(t("badName"));
   const target = join(folder, name);

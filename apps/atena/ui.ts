@@ -8,6 +8,7 @@ export interface List extends HTMLElement { selected: number }
 declare const kingy: {
   t(key: string, vars?: Vars): string;
   readFile(path: string): string | null;
+  readBytes(path: string): Uint8Array | null;
   writeFile(path: string, data: string | Uint8Array): boolean;
   readDir(path: string): Entry[] | null;
   createDir(path: string): boolean;
