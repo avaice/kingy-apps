@@ -47,6 +47,16 @@ export function parseSize(text: string): number | null {
   return value !== null && value >= SIZES[0] && value <= SIZES[1] ? value : null;
 }
 
+const written = (p: Party, more: string[]): boolean => zipDigits(p.zip) + [p.address1, p.address2, p.company, p.family, p.given, ...more].join("").trim() !== "";
+
+export const isBlank = (p: Person): boolean => !written(p, [p.dept, ...p.joints.map(joint => joint.name)]);
+
+// 印刷する宛先。何も書かれないはがきになるものは除く
+export function printed({ people, sender }: Book): Person[] {
+  const signed = sender.print && written(sender, sender.joints);
+  return people.filter(p => p.print && (signed || !isBlank(p)));
+}
+
 // 形が合わなければ例外。知らない項目は捨てる
 function fit<T>(value: unknown, model: T): T {
   if (Array.isArray(model)) {

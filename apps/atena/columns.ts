@@ -1,6 +1,6 @@
 // CSV の列を、宛先の項目に当てはめる
 import { addressOf } from "./zip.ts";
-import { HONORS, JOINTS, fullName, narrow, newPerson, zipDigits, type Person } from "./book.ts";
+import { HONORS, JOINTS, fullName, isBlank, narrow, newPerson, zipDigits, type Person } from "./book.ts";
 
 // 列の読み込み先。"" は読み込まない。同じ項目にした列はつなげる
 export const TARGETS = [
@@ -9,6 +9,7 @@ export const TARGETS = [
 ] as const;
 export type Target = typeof TARGETS[number];
 
+const NO_HONOR = "なし"; // 敬称を付けないことを表す
 const PREFECTURE = /^(北海道|東京都|京都府|大阪府|.{2,3}県)/;
 const ZIP = /^〒?\s*\d{3}[-－−ー‐]?\d{4}$/;
 
@@ -84,6 +85,8 @@ export function guess(rows: string[][], titled: boolean): Target[] {
 // 英数字どうしの間だけ、空白を入れる
 const glue = (a: string, b: string): string => (/[\w０-９Ａ-Ｚａ-ｚ.,]$/.test(a) && /^[\w０-９Ａ-Ｚａ-ｚ]/.test(b) ? `${a} ${b}` : a + b);
 
+const honorFrom = (text: string, usual: string): string => (text === NO_HONOR ? "" : text || usual);
+
 function zipOf(text: string): string {
   const digits = zipDigits(text);
   return /^\d{5,6}$/.test(narrow(text)) ? digits.padStart(7, "0") : digits; // 表計算ソフトで、先頭の 0 が消えたもの
@@ -154,14 +157,14 @@ export function read(row: string[], plan: Plan): Reading | null {
     p.dept = words("dept");
     p.post = words("post");
   }
-  p.honor = honor || (fullName(p) === "" && p.company !== "" ? HONORS[1] : HONORS[0]);
+  p.honor = honorFrom(honor, fullName(p) === "" && p.company !== "" ? HONORS[1] : HONORS[0]);
 
   const joints = Array.from({ length: JOINTS }, (_, i) => {
     const at = (plan.columns.get(`joint${i}` as Target) ?? []).filter(at => row[at]);
     const parts = at.filter(at => plan.parts.has(at)).map(at => row[at]).join(" ");
     return [parts, ...at.filter(at => !plan.parts.has(at)).map(at => row[at])].flatMap(splitNames).map(text => {
       const [first, ...rest] = text.replace(/様$/, "").trim().split(/\s+/);
-      return { name: [...(first === p.family && rest.length > 0 ? [] : [first]), ...rest].join(" "), honor: words(`honor${i}` as Target) || HONORS[0] };
+      return { name: [...(first === p.family && rest.length > 0 ? [] : [first]), ...rest].join(" "), honor: honorFrom(words(`honor${i}` as Target), HONORS[0]) };
     });
   }).flat().filter(joint => joint.name !== "" && joint.name !== p.family);
   joints.slice(0, JOINTS).forEach((joint, i) => { p.joints[i] = joint; });
@@ -170,6 +173,17 @@ export function read(row: string[], plan: Plan): Reading | null {
   const found = p.address1 + p.address2 === "" ? addressOf(p.zip) : "";
   p.address1 ||= found;
   return { person: p, filled: found !== "", dropped: joints.length > JOINTS || plan.extra.some(({ at, work }) => row[at] && (!work || atWork)) };
+}
+
+const TITLES = ["郵便番号", "住所1", "住所2", "会社名", "部署", "役職", "姓", "名", "敬称", ...Array.from({ length: JOINTS }, (_, i) => [`連名${i + 1}`, `連名${i + 1}敬称`]).flat()];
+
+// 書き出す表。見出しは、読み込むときに targetOf が見分けられるもの
+export function rowsOf(people: Person[]): string[][] {
+  const honorOf = (honor: string): string => honor || NO_HONOR;
+  return [TITLES, ...people.filter(p => !isBlank(p)).map(p => [
+    zipDigits(p.zip).replace(/^(\d{3})(\d{4})$/, "$1-$2"), p.address1, p.address2, p.company, p.dept, p.post, p.family, p.given, honorOf(p.honor),
+    ...p.joints.flatMap(({ name, honor }) => (name.trim() === "" ? ["", ""] : [name, honorOf(honor)])),
+  ])];
 }
 
 const join = (parts: string[]): string => parts.join("\n").normalize("NFKC").replace(/ /g, "");
