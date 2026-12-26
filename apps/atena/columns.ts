@@ -68,7 +68,8 @@ export function guess(rows: string[][], titled: boolean): Target[] {
     return out;
   }
   const titles = rows[0];
-  titles.forEach((title, i) => { out[i] = targetOf(title); });
+  // 使っていない列は当てはめない
+  titles.forEach((title, i) => { out[i] = rows.some((row, r) => r > 0 && row[i]) ? targetOf(title) : ""; });
   const split = out.includes("family") || out.includes("given");
   titles.forEach((title, i) => {
     const n = plain(title);
@@ -92,35 +93,43 @@ function splitAddress(first: string, second: string): [string, string] {
   const [line, ...rest] = first.split(/\s*[\r\n]+\s*/);
   const tail = [...rest, ...second.split(/\s*[\r\n]+\s*/)].filter(Boolean).join(" ");
   if (tail !== "") return [line, tail];
-  const building = /(?<=[\d０-９]|番地|号)[ 　]+(?![\d０-９\-－−ー‐]|丁目|番|号|条|の)/.exec(line);
+  // 番地から始まる住所（英語の書き方）は分けない
+  const building = /(?<=[^\d０-９\-－−ー‐\s].*(?:[\d０-９]|番地|号))[ 　]+(?![\d０-９\-－−ー‐]|丁目|番|号|条|の)/.exec(line);
   return building ? [line.slice(0, building.index), line.slice(building.index + building[0].length)] : [line, ""];
 }
+
+// 項目ごとの、列の番号
+export interface Plan {
+  columns: Map<Target, number[]>;
+  parts: Set<number>; // 連名の姓だけ、名だけの列
+  extra: { at: number; work: boolean }[]; // 読み込まない、4 人目からの連名の列
+}
+
+export function planOf(targets: Target[], titles: string[] | null): Plan {
+  const plan: Plan = { columns: new Map(), parts: new Set(), extra: [] };
+  const ranks = targets.map((_, i) => (titles === null ? 2 : rankOf(titles[i] ?? "") ?? 2));
+  targets.forEach((target, i) => {
+    const n = plain(titles?.[i] ?? "");
+    if (target !== "") plan.columns.set(target, [...(plan.columns.get(target) ?? []), i]);
+    else if (/^(自宅|会社)?連名([4-9]|\d\d)/.test(n) && !n.includes("敬称")) plan.extra.push({ at: i, work: n.includes("会社") });
+    if (/連名\d*の?(姓(?!名)|名)/.test(n)) plan.parts.add(i);
+  });
+  for (const at of plan.columns.values()) at.sort((a, b) => ranks[a] - ranks[b]);
+  return plan;
+}
+
+// 「・」は、外国人の名前の区切りでなければ分ける
+const splitNames = (text: string): string[] => text.split(/[、，,;／\/\r\n]|(?<![ァ-ヶー])・|・(?![ァ-ヶー])/).map(name => name.trim()).filter(Boolean);
 
 export interface Reading { person: Person; dropped: boolean } // dropped: 入りきらない連名があった
 
 // 1 行を宛先にする。名前も会社も住所もなければ null
-export function read(row: string[], targets: Target[], titles: string[] | null): Reading | null {
-  const cells = (target: Target): string[] => targets
-    .map((to, i) => ({ to, text: row[i] ?? "", rank: titles === null ? 2 : rankOf(titles[i] ?? "") ?? 2 }))
-    .filter(cell => cell.to === target && cell.text !== "")
-    .sort((a, b) => a.rank - b.rank)
-    .map(cell => cell.text);
+export function read(row: string[], plan: Plan): Reading | null {
+  const cells = (target: Target): string[] => (plan.columns.get(target) ?? []).map(i => row[i] ?? "").filter(Boolean);
   const words = (target: Target): string => cells(target).join(" ").replace(/\s+/g, " ").trim();
   const address = (one: Target, two: Target): [string, string] => splitAddress(cells(one).reduce((a, b) => (a === "" ? b : glue(a, b)), ""), cells(two).join(" "));
 
   const p = newPerson();
-  const home = address("address1", "address2");
-  const work = address("workAddress1", "workAddress2");
-  const atWork = home.join("") === "" && work.join("") !== "";
-  [p.address1, p.address2] = atWork ? work : home;
-  p.zip = zipOf(atWork ? words("workZip") : words("zip") || (home.join("") === "" ? words("workZip") : ""));
-  // 会社の住所が別にあれば、自宅あてに会社名は付けない
-  if (atWork || home.join("") === "" || !targets.includes("workAddress1") && !targets.includes("workAddress2")) {
-    p.company = words("company");
-    p.dept = words("dept");
-    p.post = words("post");
-  }
-
   let honor = words("honor");
   let name = words("name");
   const ending = /(?:様|御中| 先生| 殿)$/.exec(name);
@@ -131,15 +140,33 @@ export function read(row: string[], targets: Target[], titles: string[] | null):
   const [family, ...given] = name.split(" ");
   p.family = words("family") || family;
   p.given = words("given") || given.join(" ");
+
+  const home = address("address1", "address2");
+  const work = address("workAddress1", "workAddress2");
+  const noHome = home.join("") === "";
+  const atWork = noHome && work.join("") !== "";
+  [p.address1, p.address2] = atWork ? work : home;
+  p.zip = zipOf(atWork ? words("workZip") : words("zip") || (noHome ? words("workZip") : ""));
+  // 会社の住所が別にあれば、自宅あてに会社名は付けない
+  if (noHome || fullName(p) === "" || !plan.columns.has("workAddress1") && !plan.columns.has("workAddress2")) {
+    p.company = words("company");
+    p.dept = words("dept");
+    p.post = words("post");
+  }
   p.honor = honor || (fullName(p) === "" && p.company !== "" ? HONORS[1] : HONORS[0]);
 
-  const joints = Array.from({ length: JOINTS }, (_, i) => words(`joint${i}` as Target).split(/ ?[、，,;／\/] ?/).filter(Boolean).map(text => {
-    const [first, ...rest] = text.replace(/様$/, "").trim().split(" ");
-    return { name: [...(first === p.family && rest.length > 0 ? [] : [first]), ...rest].join(" "), honor: words(`honor${i}` as Target) || HONORS[0] };
-  })).flat().filter(joint => joint.name !== "" && joint.name !== p.family);
+  const joints = Array.from({ length: JOINTS }, (_, i) => {
+    const at = (plan.columns.get(`joint${i}` as Target) ?? []).filter(at => row[at]);
+    const parts = at.filter(at => plan.parts.has(at)).map(at => row[at]).join(" ");
+    return [parts, ...at.filter(at => !plan.parts.has(at)).map(at => row[at])].flatMap(splitNames).map(text => {
+      const [first, ...rest] = text.replace(/様$/, "").trim().split(/\s+/);
+      return { name: [...(first === p.family && rest.length > 0 ? [] : [first]), ...rest].join(" "), honor: words(`honor${i}` as Target) || HONORS[0] };
+    });
+  }).flat().filter(joint => joint.name !== "" && joint.name !== p.family);
   joints.slice(0, JOINTS).forEach((joint, i) => { p.joints[i] = joint; });
 
-  return fullName(p) + p.company + p.address1 + p.address2 === "" ? null : { person: p, dropped: joints.length > JOINTS };
+  if (fullName(p) + p.company + p.address1 + p.address2 === "") return null;
+  return { person: p, dropped: joints.length > JOINTS || plan.extra.some(({ at, work }) => row[at] && work === atWork) };
 }
 
-export const keyOf = (p: Person): string => [p.family + p.given, p.company, zipDigits(p.zip), p.address1 + p.address2].join("\n").normalize("NFKC").replace(/ /g, "");
+export const keyOf = (p: Person): string => [p.family + p.given, p.company, fullName(p) === "" ? p.dept : "", zipDigits(p.zip), p.address1 + p.address2].join("\n").normalize("NFKC").replace(/ /g, "");

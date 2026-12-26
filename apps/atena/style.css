@@ -8,6 +8,7 @@ body { font: 12px/16px sans-serif; color: #222222; background: #f2f2f2; cursor: 
 #toolbar { position: absolute; left: 0; top: 0; right: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; background: linear-gradient(#fafafa,#ececec); border-bottom: 1px solid #d4d4d4; }
 #toolbar k-button { flex: none; width: 72px; }
 #toolbar #save-pdf { width: 104px; }
+#toolbar #undo-import { width: 136px; }
 .fill { flex: 1; }
 
 #book { position: absolute; left: 8px; top: 40px; bottom: 30px; width: 212px; }
@@ -21,9 +22,11 @@ body { font: 12px/16px sans-serif; color: #222222; background: #f2f2f2; cursor: 
 .person { display: flex; align-items: center; height: 20px; padding: 0 6px 0 5px; }
 .person:hover { background: #e2ebf8; }
 .person.sel, .person.sel:hover { color: #092740; background: #cfe9ff; }
-.box { flex: none; width: 14px; height: 14px; margin-right: 8px; background: #ffffff center no-repeat; border: 1px solid #9c9c9c; border-radius: 3px; }
+.box { flex: none; width: 14px; height: 14px; margin-right: 8px; background: #ffffff center no-repeat; border: 1px solid #9c9c9c; border-radius: 2px; }
 .box:hover { border-color: #1375bf; }
+.box:active { background-color: #b8dcf7; }
 .box.on { background-color: #1375bf; background-image: url(icons/check.svg); border-color: #1375bf; }
+.box.on:hover { background-color: #3a8cc9; border-color: #3a8cc9; }
 .person span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 #edit { position: absolute; left: 228px; top: 38px; bottom: 30px; width: 280px; display: flex; flex-direction: column; }
@@ -93,7 +96,7 @@ body { font: 12px/16px sans-serif; color: #222222; background: #f2f2f2; cursor: 
 #import-to { flex: none; width: 132px; height: auto; align-self: stretch; margin-top: 28px; }
 #import-right { flex: none; width: 198px; }
 #import-card { display: block; border: 1px solid #9c9c9c; box-sizing: content-box; }
-#import-pager { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-#import-pager k-button { flex: none; width: 56px; }
+#import-pager { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+#import-pager k-button { flex: none; width: 56px; min-width: 0; }
 #import-at { flex: 1; text-align: center; white-space: nowrap; }
 #import-count { flex: 1; align-self: center; }

@@ -16,7 +16,7 @@
     "click #save-pdf", "wait 200", "key Enter", "wait 200", "key Esc", "wait 100", "key Esc", "wait 100",
     "click #import", "wait 200", "click #file-up", "click #file-field", "text tests", "key Enter", "text atena", "key Enter", "text test", "key Enter", "text contacts.csv", "wait 100", "shot open", "key Enter", "wait 300", "shot import",
     "click .column:nth-child(8)", "key Tab", "key Home", "wait 100", "shot unset", "key Down 3", "wait 100", "click .column:nth-child(9)", "click #import-next", "wait 100", "shot second", "click #import-ok", "wait 600", "shot imported", "click .person:nth-child(4) .box", "wait 600",
-    "click #import", "wait 200", "text contacts.csv", "key Enter", "wait 200", "click #import-ok", "wait 200", "shot known", "key Enter", "wait 200",
+    "click #import", "wait 200", "text contacts.csv", "key Enter", "wait 200", "key Enter", "wait 200", "shot known", "key Enter", "wait 200",
     "click #save-pdf", "wait 200", "click #file-up", "click #file-up", "click #file-up", "click #file-field", "key Ctrl+a", "text documents", "key Enter", "wait 100", "key Esc", "wait 100"
   ],
   "expect": [

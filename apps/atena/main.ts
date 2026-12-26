@@ -3,7 +3,7 @@ import { keyOf } from "./columns.ts";
 import { decodeText, parseCsv } from "./csv.ts";
 import { drawCard, measure } from "./draw.ts";
 import { cancelFile, chooseFile, choosing } from "./files.ts";
-import { cancelImport, chooseColumns, importing } from "./importer.ts";
+import { acceptImport, cancelImport, chooseColumns, importing } from "./importer.ts";
 import { HEIGHT, WIDTH, layout } from "./layout.ts";
 import { makePdf } from "./pdf.ts";
 import { $, busy, make, message, os, t } from "./ui.ts";
@@ -19,6 +19,7 @@ let timer = 0;
 let unsaved = false;
 let failed = false; // 保存できず、もう知らせた
 let making = false;
+let imported = new Set<Person>(); // 直前に CSV から加えた宛先
 let revision = os.revision();
 
 // ---- 保存 ----
@@ -91,6 +92,7 @@ function drawCounts(): void {
   $("all").checked = shown.length > 0 && shown.every(p => p.print);
   $("all").disabled = shown.length === 0;
   $("delete").disabled = chosen === null;
+  $("undo-import").style.display = book.people.some(p => imported.has(p)) ? "" : "none";
   $("print").disabled = $("save-pdf").disabled = count === 0 || making;
 }
 
@@ -151,7 +153,8 @@ async function importCsv(): Promise<void> {
   const dropped = fresh.filter(reading => reading.dropped).length;
   if (dropped > 0) notes.push(t("importDropped", { n: dropped }));
   if (fresh.length > 0) {
-    book.people.push(...fresh.map(reading => reading.person));
+    imported = new Set(fresh.map(reading => reading.person));
+    book.people.push(...imported);
     $("search").value = "";
     drawPeople();
     choose(fresh[0].person);
@@ -159,6 +162,19 @@ async function importCsv(): Promise<void> {
   }
   $("rows").focus();
   if (notes.length > 0) await message([t("importAdded", { n: fresh.length }), ...notes].join("\n"));
+}
+
+async function undoImport(): Promise<void> {
+  const rest = book.people.filter(p => !imported.has(p));
+  const yes = await message(t("undoText", { n: book.people.length - rest.length }), [{ label: t("delete"), value: "yes" }, { label: t("cancel"), value: "" }]);
+  if (yes !== "yes") return;
+  imported = new Set();
+  book.people = rest;
+  chosen = null;
+  drawPeople();
+  choose(shown[0] ?? null);
+  changed();
+  $("rows").focus();
 }
 
 // ---- 入力欄 ----
@@ -288,6 +304,7 @@ async function savePdf(): Promise<void> {
 // ---- 操作 ----
 $("add").addEventListener("click", add);
 $("import").addEventListener("click", () => void importCsv());
+$("undo-import").addEventListener("click", () => void undoImport());
 $("delete").addEventListener("click", () => void remove());
 $("print").addEventListener("click", () => void print());
 $("save-pdf").addEventListener("click", () => void savePdf());
@@ -342,8 +359,9 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
     cancelFile();
   } else if (importing()) {
-    if (e.key !== "Escape") return;
-    cancelImport();
+    if (e.key === "Escape") cancelImport();
+    else if (e.key === "Enter" && !/^K-(BUTTON|CHECKBOX)$/.test(document.activeElement?.tagName ?? "")) acceptImport();
+    else return;
   } else if (busy.count > 0 || !e.ctrlKey) return;
   else if (e.key.toLowerCase() === "n") add();
   else if (e.key.toLowerCase() === "o") void importCsv();
@@ -367,6 +385,7 @@ window.addEventListener("beforeunload", (e: Event) => {
 
 function show(next: Book, at: number): void {
   book = next;
+  imported = new Set();
   chosen = null;
   fillShared();
   drawPeople();

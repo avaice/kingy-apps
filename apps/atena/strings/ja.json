@@ -18,7 +18,7 @@
   "loadFailed": "住所録を読み込めませんでした", "saveFailed": "保存できませんでした", "askClose": "住所録を保存できていません。閉じますか？",
   "askOverwrite": "住所録がほかのウィンドウで変更されています。上書きしますか？", "overwriteYes": "上書き", "reload": "読み直す",
   "noPrint": "印刷アプリを開けませんでした",
-  "import": "読み込み...", "importTitle": "CSV から読み込み", "openButton": "開く", "noFile": "ファイルがありません", "noRead": "ファイルを読み込めませんでした", "noRows": "読み込める行がありません",
+  "import": "読み込み...", "undoImport": "読み込みを取り消す...", "undoText": "CSV から追加した宛先 {n} 件を削除しますか？", "importTitle": "CSV から読み込み", "openButton": "開く", "noFile": "ファイルがありません", "noRead": "ファイルを読み込めませんでした", "noRows": "読み込める行がありません",
   "importTitled": "1 行目は見出し", "columnName": "列", "columnText": "例", "columnTo": "読み込み先", "column": "列 {n}", "prev": "前へ", "next": "次へ",
   "importCount": "読み込む宛先: {n}", "importAdded": "追加した宛先: {n}", "importKnown": "既にあるため追加しなかった宛先: {n}", "importDropped": "連名が 3 人を超え、一部を省いた宛先: {n}",
   "to_none": "読み込まない", "to_zip": "郵便番号", "to_address1": "住所 1", "to_address2": "住所 2", "to_name": "姓名", "to_family": "姓", "to_given": "名", "to_honor": "敬称",
