@@ -23,7 +23,7 @@ const ZIP_STEPS = [0, 7, 14, 21.6, 28.4, 35.2, 42];
 export const ZIP_FRAMES = ZIP_STEPS.map(step => [44.3 + step, 12, 5.7, 8]);
 // 差出人の枠は規格がない。年賀はがきに合わせる
 const FROM_ZIP_STEPS = [0, 4, 8, 13, 17, 21, 25];
-export const FROM_ZIP_FRAMES = FROM_ZIP_STEPS.map(step => [6 + step, 121, 4, 6]);
+export const FROM_ZIP_FRAMES = FROM_ZIP_STEPS.map(step => [5.4 + step, 123.3, 4, 6.5]);
 const ZIP_SIZE = 6.4;
 const FROM_ZIP_SIZE = 4.4;
 
@@ -209,5 +209,8 @@ export function layout(person: Person | null, book: Book, measure: Measure): Gly
     ...(person === null ? [] : recipient(person, options.kanji, measure)),
     ...(book.sender.print ? sender(book.sender, options, measure) : []),
   ];
-  return out.map(g => ({ ...g, x: g.x + options.right, y: g.y + options.down }));
+  // 大きさは、はがきの中心から変える
+  const scale = options.size / 100;
+  const from = (value: number, middle: number): number => middle + (value - middle) * scale;
+  return out.map(g => ({ ...g, x: from(g.x, WIDTH / 2) + options.right, y: from(g.y, HEIGHT / 2) + options.down, size: g.size * scale }));
 }

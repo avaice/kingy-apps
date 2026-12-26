@@ -8,6 +8,7 @@
   "printSender": "Print sender",
   "face": "Typeface:", "gothic": "Gothic", "mincho": "Mincho",
   "numbers": "Numbers:", "kanji": "Kanji", "arabic": "Arabic",
+  "size": "Size (%):",
   "offsetAll": "Position (mm)", "offsetZip": "Sender postal code position (mm)", "right": "Right:", "down": "Down:",
   "count": "Recipients: {n}", "chosen": "To print: {n}",
   "making": "Creating… {n}/{all}",

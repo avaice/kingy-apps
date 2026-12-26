@@ -1,4 +1,4 @@
-import { HOME, HONORS, JOINTS, fullName, load, makeHome, narrow, newBook, newPerson, outdated, parseOffset, save, zipDigits, type Book, type Options, type Person, type Sender } from "./book.ts";
+import { HOME, HONORS, JOINTS, fullName, load, makeHome, narrow, newBook, newPerson, outdated, parseOffset, parseSize, save, zipDigits, type Book, type Person, type Sender } from "./book.ts";
 import { keyOf } from "./columns.ts";
 import { decodeText, parseCsv } from "./csv.ts";
 import { drawCard, measure, setFace } from "./draw.ts";
@@ -11,7 +11,8 @@ import { $, busy, make, message, os, t } from "./ui.ts";
 
 const SAVE_MS = 400; // 入力が止まってから保存するまで
 const PARTY = ["zip", "address1", "address2", "company", "family", "given"] as const;
-const OFFSETS = ["right", "down", "zipRight", "zipDown"] as const;
+const NUMBERS = { size: parseSize, right: parseOffset, down: parseOffset, zipRight: parseOffset, zipDown: parseOffset };
+const NUMBER_KEYS = Object.keys(NUMBERS) as (keyof typeof NUMBERS)[];
 
 let book: Book = newBook();
 let chosen: Person | null = null; // 編集している宛先
@@ -210,7 +211,7 @@ function fillShared(): void {
   book.sender.joints.forEach((name, i) => { $(`from-joint${i}`).value = name; });
   $("face").value = book.options.mincho ? "mincho" : "gothic";
   $("numbers").value = book.options.kanji ? "kanji" : "arabic";
-  for (const key of OFFSETS) $(key).value = String(book.options[key]);
+  for (const key of NUMBER_KEYS) $(key).value = String(book.options[key]);
 }
 
 function person(id: string, event: string, set: (p: Person, value: string) => void): void {
@@ -244,9 +245,9 @@ shared("face", "change", value => {
   void applyFace();
 });
 shared("numbers", "change", value => { book.options.kanji = value === "kanji"; });
-for (const key of OFFSETS) {
-  shared(key, "input", value => { book.options[key as keyof Options & typeof key] = parseOffset(value) ?? book.options[key]; });
-  $(key).addEventListener("blur", () => { $(key).value = String(book.options[key]); }); // 数でなければ戻す
+for (const key of NUMBER_KEYS) {
+  shared(key, "input", value => { book.options[key] = NUMBERS[key](value) ?? book.options[key]; });
+  $(key).addEventListener("blur", () => { $(key).value = String(book.options[key]); }); // 使えなければ戻す
 }
 
 // 7 桁そろったら、住所 1 が空か、前に補った住所のままのときだけ補う
