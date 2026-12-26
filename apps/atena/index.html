@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Postcard Addresses</title>
+<link rel="stylesheet" href="style.css">
+<div id="app">
+  <div id="toolbar">
+    <k-button id="add" data-t="add"></k-button><k-button id="delete" data-t="delete"></k-button>
+    <div class="fill"></div>
+    <k-button id="save-pdf" data-t="savePdf"></k-button><k-button id="print" data-t="print"></k-button>
+  </div>
+  <div id="book">
+    <div id="find"><span data-t="search"></span><k-field id="search"></k-field></div>
+    <div id="people">
+      <div id="head"><k-checkbox id="all" data-t="all"></k-checkbox></div>
+      <div id="rows" tabindex="0"></div>
+    </div>
+  </div>
+  <div id="edit">
+    <div id="tabs"><div class="tab" data-tab="to"></div><div class="tab" data-tab="from"></div><div class="tab" data-tab="layout"></div></div>
+    <div id="panels">
+      <div class="panel" data-panel="to">
+        <div class="row"><label data-t="zip"></label><k-field class="zip" id="to-zip"></k-field></div>
+        <div class="row"><label data-t="address1"></label><k-field id="to-address1"></k-field></div>
+        <div class="row"><label data-t="address2"></label><k-field id="to-address2"></k-field></div>
+        <div class="row"><label data-t="company"></label><k-field id="to-company"></k-field></div>
+        <div class="row"><label data-t="dept"></label><k-field id="to-dept"></k-field></div>
+        <div class="row"><label data-t="post"></label><k-field id="to-post"></k-field></div>
+        <div class="row"><label data-t="family"></label><k-field id="to-family"></k-field></div>
+        <div class="row"><label data-t="given"></label><k-field id="to-given"></k-field></div>
+        <div class="row"><label data-t="honor"></label><k-select id="to-honor"></k-select></div>
+        <div class="row"><label data-t="joint"></label><k-field id="to-joint0"></k-field><k-select id="to-honor0"></k-select></div>
+        <div class="row"><label></label><k-field id="to-joint1"></k-field><k-select id="to-honor1"></k-select></div>
+        <div class="row"><label></label><k-field id="to-joint2"></k-field><k-select id="to-honor2"></k-select></div>
+      </div>
+      <div class="panel" data-panel="from">
+        <div class="row"><k-checkbox id="from-print" data-t="printSender"></k-checkbox></div>
+        <div class="row"><label data-t="zip"></label><k-field class="zip" id="from-zip"></k-field></div>
+        <div class="row"><label data-t="address1"></label><k-field id="from-address1"></k-field></div>
+        <div class="row"><label data-t="address2"></label><k-field id="from-address2"></k-field></div>
+        <div class="row"><label data-t="company"></label><k-field id="from-company"></k-field></div>
+        <div class="row"><label data-t="family"></label><k-field id="from-family"></k-field></div>
+        <div class="row"><label data-t="given"></label><k-field id="from-given"></k-field></div>
+        <div class="row"><label data-t="joint"></label><k-field id="from-joint0"></k-field></div>
+        <div class="row"><label></label><k-field id="from-joint1"></k-field></div>
+        <div class="row"><label></label><k-field id="from-joint2"></k-field></div>
+      </div>
+      <div class="panel" data-panel="layout">
+        <div class="row"><label data-t="numbers"></label><k-select id="numbers"><option value="kanji" data-t="kanji"></option><option value="arabic" data-t="arabic"></option></k-select></div>
+        <div class="group"><span data-t="offsetAll"></span><div class="line"></div></div>
+        <div class="row"><label data-t="right"></label><k-field class="mm" id="right"></k-field></div>
+        <div class="row"><label data-t="down"></label><k-field class="mm" id="down"></k-field></div>
+        <div class="group"><span data-t="offsetZip"></span><div class="line"></div></div>
+        <div class="row"><label data-t="right"></label><k-field class="mm" id="zipRight"></k-field></div>
+        <div class="row"><label data-t="down"></label><k-field class="mm" id="zipDown"></k-field></div>
+      </div>
+    </div>
+  </div>
+  <div id="preview"><canvas id="card"></canvas></div>
+  <div id="status"><span id="s-count"></span><span id="s-chosen"></span><span id="s-state"></span></div>
+</div>
+<div class="veil" id="file-veil"><div class="dialog" id="file-dlg"><div class="dlg-in">
+  <div class="dlg-title"><span data-t="saveTitle"></span><span class="dlg-x" id="file-x">×</span></div>
+  <div id="file-where"><span id="file-path"></span><div class="tool" id="file-up"><img src="icons/up-16.png" width="16" height="16" alt=""></div></div>
+  <k-list id="file-list"></k-list>
+  <div id="file-name"><span data-t="fileName"></span><k-field id="file-field"></k-field></div>
+  <div class="dlg-buttons"><k-button id="file-ok" data-t="saveButton"></k-button><k-button id="file-cancel" data-t="cancel"></k-button></div>
+</div></div></div>
+<script type="module" src="main.ts"></script>

@@ -1,0 +1,9 @@
+{
+  "version": "1.0",
+  "category": "office",
+  "description": {
+    "en": "Keep an address book and print vertical addresses on Japanese postcards (100 × 148 mm).",
+    "ja": "住所録を作り、はがき（100 × 148 mm）に縦書きの宛名を印刷します。連名、会社あて、差出人、印刷位置の調整に対応しています。"
+  },
+  "min_kingy": "2.0"
+}

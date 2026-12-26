@@ -1,0 +1,8 @@
+{
+  "name": { "en": "Postcard Addresses", "ja": "はがき宛名" },
+  "icon": "icon.png",
+  "small_icon": "small_icon.png",
+  "permissions": ["Read", "Write", "External"],
+  "min_width": 760,
+  "min_height": 480
+}

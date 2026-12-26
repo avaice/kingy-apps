@@ -1,0 +1,21 @@
+{
+  "title": "Postcard Addresses",
+  "add": "Add", "delete": "Delete", "savePdf": "Save as PDF...", "print": "Print...",
+  "search": "Search:", "all": "Print all", "unnamed": "(No name)",
+  "to": "Recipient", "from": "Sender", "layout": "Layout",
+  "zip": "Postal code:", "address1": "Address 1:", "address2": "Address 2:", "company": "Company:", "dept": "Department:", "post": "Job title:",
+  "family": "Last name:", "given": "First name:", "honor": "Honorific:", "joint": "Joint name:", "none": "None",
+  "printSender": "Print sender",
+  "numbers": "Numbers:", "kanji": "Kanji", "arabic": "Arabic",
+  "offsetAll": "Position (mm)", "offsetZip": "Sender postal code position (mm)", "right": "Right:", "down": "Down:",
+  "count": "Recipients: {n}", "chosen": "To print: {n}",
+  "making": "Creating… {n}/{all}",
+  "deleteText": "Delete \"{name}\"?",
+  "ok": "OK", "cancel": "Cancel", "close": "Close",
+  "pdfName": "Postcards", "saveTitle": "Save as PDF", "saveButton": "Save", "fileName": "File name:",
+  "overwrite": "\"{name}\" already exists. Overwrite it?",
+  "badName": "This name can't be used", "userSpace": "User space", "usbDrive": "USB drive",
+  "loadFailed": "Couldn't load the address book", "saveFailed": "Couldn't save", "askClose": "The address book hasn't been saved. Close anyway?",
+  "askOverwrite": "The address book was changed in another window. Overwrite it?", "overwriteYes": "Overwrite", "reload": "Reload",
+  "noPrint": "Couldn't open the Print app"
+}
