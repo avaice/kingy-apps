@@ -2,7 +2,7 @@
 import { $, busy, make, message, os, t, type Entry, type List } from "./ui.ts";
 
 const START = "documents"; // 最初に開くフォルダ
-const NAME_MAX = 32;
+const NAME_MAX = 255;
 const EXTENSION = ".pdf";
 
 const list = document.getElementById("file-list") as List;

@@ -16,5 +16,6 @@
   "overwrite": "「{name}」は既にあります。上書きしますか？",
   "badName": "この名前は使えません", "userSpace": "ユーザー領域", "usbDrive": "USB ドライブ",
   "loadFailed": "住所録を読み込めませんでした", "saveFailed": "保存できませんでした", "askClose": "住所録を保存できていません。閉じますか？",
+  "askOverwrite": "住所録がほかのウィンドウで変更されています。上書きしますか？", "overwriteYes": "上書き", "reload": "読み直す",
   "noPrint": "印刷アプリを開けませんでした"
 }

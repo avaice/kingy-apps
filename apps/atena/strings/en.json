@@ -16,5 +16,6 @@
   "overwrite": "\"{name}\" already exists. Overwrite it?",
   "badName": "This name can't be used", "userSpace": "User space", "usbDrive": "USB drive",
   "loadFailed": "Couldn't load the address book", "saveFailed": "Couldn't save", "askClose": "The address book hasn't been saved. Close anyway?",
+  "askOverwrite": "The address book was changed in another window. Overwrite it?", "overwriteYes": "Overwrite", "reload": "Reload",
   "noPrint": "Couldn't open the Print app"
 }

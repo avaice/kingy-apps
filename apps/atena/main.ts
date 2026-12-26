@@ -8,7 +8,6 @@ import { $, busy, make, message, os, t } from "./ui.ts";
 const SAVE_MS = 400; // 入力が止まってから保存するまで
 const PARTY = ["zip", "address1", "address2", "company", "family", "given"] as const;
 const OFFSETS = ["right", "down", "zipRight", "zipDown"] as const;
-const TABS = ["to", "from", "layout"];
 
 let book: Book = newBook();
 let chosen: Person | null = null; // 編集している宛先
@@ -23,10 +22,27 @@ let revision = os.revision();
 function flush(): boolean {
   clearTimeout(timer);
   if (!unsaved) return true;
+  if (outdated()) {
+    if (busy.count === 0) void askOverwrite();
+    return false;
+  }
   unsaved = !save(book);
   if (unsaved && !failed) void message(t("saveFailed"));
   failed = unsaved;
   return !unsaved;
+}
+
+// ほかのウィンドウが先に保存していた
+async function askOverwrite(): Promise<void> {
+  const answer = await message(t("askOverwrite"), [{ label: t("overwriteYes"), value: "yes" }, { label: t("reload"), value: "" }]);
+  const next = answer === "yes" ? null : load();
+  if (next !== null) {
+    unsaved = false;
+    show(next, book.people.indexOf(chosen as Person));
+  } else {
+    unsaved = !save(book);
+    if (unsaved) await message(t("saveFailed"));
+  }
 }
 
 function changed(): void {
@@ -186,9 +202,7 @@ for (const tab of tabs) {
     const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (by === 0) return;
     e.preventDefault();
-    const next = TABS[(TABS.indexOf(tab.dataset.tab as string) + by + TABS.length) % TABS.length];
-    select(next);
-    tabs[TABS.indexOf(next)].focus();
+    moveTab(by);
   });
 }
 
@@ -246,6 +260,9 @@ $("rows").addEventListener("mousedown", (e: MouseEvent) => {
 });
 $("rows").addEventListener("keydown", (e: KeyboardEvent) => {
   if (e.ctrlKey || e.altKey) return;
+  // チェックボックスにフォーカスがあれば、その行を動かす
+  const row = (e.target as HTMLElement).closest(".person") as HTMLElement | null;
+  if (row && shown[Number(row.dataset.at)] !== chosen) choose(shown[Number(row.dataset.at)]);
   const at = chosen === null ? -1 : shown.indexOf(chosen);
   const to: Record<string, number> = { ArrowUp: Math.max(0, at - 1), ArrowDown: Math.min(shown.length - 1, at + 1), Home: 0, End: shown.length - 1 };
   if (e.key in to) {
@@ -258,8 +275,28 @@ $("rows").addEventListener("keydown", (e: KeyboardEvent) => {
   else return;
   e.preventDefault();
 });
+// Tab で移る先に、一覧と選んでいるタブを入れ、行ごとのチェックボックスを除く
+function moveFocus(by: number): void {
+  const root = $(choosing() ? "file-veil" : "app");
+  const stops = (Array.from(root.querySelectorAll("k-button, k-field, k-select, k-checkbox, k-list, #rows, .tab.on")) as (HTMLElement & { disabled?: boolean })[])
+    .filter(e => e.offsetWidth > 0 && !e.disabled && !e.closest(".person"));
+  const now = document.activeElement?.closest("#rows") ?? document.activeElement;
+  const at = stops.indexOf(now as HTMLElement);
+  stops[at < 0 && by < 0 ? stops.length - 1 : (at + by + stops.length) % stops.length].focus();
+}
+
+function moveTab(by: number): void {
+  const at = tabs.findIndex(tab => tab.classList.contains("on"));
+  const next = tabs[(at + by + tabs.length) % tabs.length];
+  select(next.dataset.tab as string);
+  next.focus();
+}
+
 document.addEventListener("keydown", (e: KeyboardEvent) => {
-  if (choosing()) {
+  if (e.key === "Tab" && !e.altKey) {
+    if (!e.ctrlKey) moveFocus(e.shiftKey ? -1 : 1);
+    else if (!choosing()) moveTab(e.shiftKey ? -1 : 1);
+  } else if (choosing()) {
     if (e.key !== "Escape") return;
     cancelFile();
   } else if (busy.count > 0 || !e.ctrlKey) return;
@@ -273,7 +310,7 @@ document.addEventListener("keydown", (e: KeyboardEvent) => {
 window.addEventListener("resize", drawPreview);
 window.addEventListener("beforeunload", (e: Event) => {
   if (!unsaved) return;
-  unsaved = !save(book);
+  unsaved = outdated() || !save(book);
   if (!unsaved) return;
   e.preventDefault();
   if (busy.count > 0) return;
@@ -287,7 +324,7 @@ function show(next: Book, at: number): void {
   chosen = null;
   fillShared();
   drawPeople();
-  choose(book.people[Math.min(at, book.people.length - 1)] ?? null);
+  choose(book.people[Math.max(0, Math.min(at, book.people.length - 1))] ?? null);
 }
 
 // ほかのウィンドウで変わったら読み直す

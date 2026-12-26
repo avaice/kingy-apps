@@ -5,7 +5,7 @@
     "key Ctrl+n", "text 1000005", "key Tab", "text Marunouchi 1-2-10", "key Tab", "text Sunny Heights A-203", "key Tab 4", "text Yamada", "key Tab", "text Taro", "key Tab 2", "text Hanako", "wait 100",
     "key Ctrl+n", "text 530-0001", "key Tab", "text Umeda 3-1", "key Tab 2", "text ACME", "key Tab", "text Sales", "key Tab 4", "key Down", "key Enter", "wait 100",
     "key Ctrl+n", "key Tab 6", "text Suzuki", "wait 100",
-    "click .tab:nth-child(2)", "click #from-zip", "text 2310017", "key Tab", "text Minato 1-1", "key Tab 3", "text Tanaka", "key Tab", "text Ichiro", "wait 100", "shot sender",
+    "key Ctrl+Tab", "key Tab 2", "text 2310017", "key Tab", "text Minato 1-1", "key Tab 3", "text Tanaka", "key Tab", "text Ichiro", "wait 100", "shot sender",
     "click .tab:nth-child(3)", "click #right", "key Ctrl+a", "text -1.5", "click #zipDown", "key Ctrl+a", "text 2", "key Tab", "wait 100", "shot layout",
     "click .person:nth-child(3)", "key Delete", "wait 200", "shot delete", "key Enter", "wait 200",
     "key Space", "key Up", "click .tab:nth-child(1)", "wait 100", "shot recipient",

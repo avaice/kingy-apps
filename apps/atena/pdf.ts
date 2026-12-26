@@ -6,6 +6,7 @@ const EM = 240; // 絵の、字の大きさ（画素）。いちばん大きい�
 const BOX = 288; // 絵の大きさ。字の枠からはみ出す分を足す
 const POINT = 72 / 25.4;
 
+const stencils = new Map<string, Uint8Array>(); // 縮めた絵。次に作るときも使う
 const encoder = new TextEncoder();
 const ascii = (text: string): Uint8Array => encoder.encode(text);
 const pt = (value: number): string => (value * POINT).toFixed(3);
@@ -60,7 +61,9 @@ export async function makePdf(pages: Glyph[][], progress: Progress): Promise<Uin
     for (const g of glyphs) {
       let shape = shapes.get(g.text);
       if (shape === undefined) {
-        shape = stream(`/Type /XObject /Subtype /Image /Width ${BOX} /Height ${BOX} /ImageMask true /Decode [1 0] /Filter /FlateDecode`, await deflate(stencil(c, g.text)));
+        const data = stencils.get(g.text) ?? await deflate(stencil(c, g.text));
+        stencils.set(g.text, data);
+        shape = stream(`/Type /XObject /Subtype /Image /Width ${BOX} /Height ${BOX} /ImageMask true /Decode [1 0] /Filter /FlateDecode`, data);
         shapes.set(g.text, shape);
       }
       used.add(shape);
