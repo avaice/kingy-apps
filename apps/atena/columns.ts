@@ -166,7 +166,7 @@ export function read(row: string[], plan: Plan): Reading | null {
   joints.slice(0, JOINTS).forEach((joint, i) => { p.joints[i] = joint; });
 
   if (fullName(p) + p.company + p.address1 + p.address2 === "") return null;
-  return { person: p, dropped: joints.length > JOINTS || plan.extra.some(({ at, work }) => row[at] && work === atWork) };
+  return { person: p, dropped: joints.length > JOINTS || plan.extra.some(({ at, work }) => row[at] && (!work || atWork)) };
 }
 
 export const keyOf = (p: Person): string => [p.family + p.given, p.company, fullName(p) === "" ? p.dept : "", zipDigits(p.zip), p.address1 + p.address2].join("\n").normalize("NFKC").replace(/ /g, "");
