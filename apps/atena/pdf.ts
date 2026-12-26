@@ -1,5 +1,5 @@
 // 宛名面を PDF にする。字は型抜きの絵にして 1 度だけ入れ、使う所で大きさと向きを変える
-import { BASELINE, font } from "./draw.ts";
+import { fillGlyph, isMincho } from "./draw.ts";
 import { FORMS, HEIGHT, WIDTH, type Glyph } from "./layout.ts";
 
 const EM = 240; // 絵の、字の大きさ（画素）。いちばん大きい字で約 640 dpi
@@ -28,8 +28,10 @@ async function deflate(data: Uint8Array): Promise<Uint8Array> {
 
 // 1 画素 1 ビットの型。1 の所を塗る
 function stencil(c: CanvasRenderingContext2D, text: string): Uint8Array {
+  c.setTransform(1, 0, 0, 1, 0, 0);
   c.clearRect(0, 0, BOX, BOX);
-  c.fillText(text, BOX / 2, BOX / 2 + EM * BASELINE);
+  c.translate(BOX / 2, BOX / 2);
+  fillGlyph(c, text, EM);
   const pixels = new Uint32Array(c.getImageData(0, 0, BOX, BOX).data.buffer);
   const out = new Uint8Array((BOX * BOX) / 8);
   for (let i = 0; i < pixels.length; i++) if (pixels[i] >>> 31) out[i >> 3] |= 128 >> (i & 7);
@@ -42,14 +44,13 @@ export async function makePdf(pages: Glyph[][], progress: Progress): Promise<Uin
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = BOX;
   const c = canvas.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
-  c.font = font(EM);
-  c.textAlign = "center";
 
   const objects: Uint8Array[] = []; // n 番目が、番号 n + 1
   const add = (body: Uint8Array): number => objects.push(body);
   const stream = (dict: string, data: Uint8Array): number => add(join([ascii(`<< ${dict} /Length ${data.length} >>\nstream\n`), data, ascii("\nendstream")]));
   const reserve = (): number => add(new Uint8Array(0));
   const [catalog, tree] = [reserve(), reserve()];
+  const face = isMincho() ? "明" : "";
   const shapes = new Map<string, number>();
   const kids: number[] = [];
 
@@ -61,8 +62,8 @@ export async function makePdf(pages: Glyph[][], progress: Progress): Promise<Uin
     for (const g of glyphs) {
       let shape = shapes.get(g.text);
       if (shape === undefined) {
-        const data = stencils.get(g.text) ?? await deflate(stencil(c, g.text));
-        stencils.set(g.text, data);
+        const data = stencils.get(face + g.text) ?? await deflate(stencil(c, g.text));
+        stencils.set(face + g.text, data);
         shape = stream(`/Type /XObject /Subtype /Image /Width ${BOX} /Height ${BOX} /ImageMask true /Decode [1 0] /Filter /FlateDecode`, data);
         shapes.set(g.text, shape);
       }

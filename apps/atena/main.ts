@@ -1,7 +1,7 @@
 import { HOME, HONORS, JOINTS, fullName, load, makeHome, narrow, newBook, newPerson, outdated, parseOffset, save, zipDigits, type Book, type Options, type Person, type Sender } from "./book.ts";
 import { keyOf } from "./columns.ts";
 import { decodeText, parseCsv } from "./csv.ts";
-import { drawCard, measure } from "./draw.ts";
+import { drawCard, measure, setFace } from "./draw.ts";
 import { cancelFile, chooseFile, choosing } from "./files.ts";
 import { acceptImport, cancelImport, chooseColumns, importing } from "./importer.ts";
 import { HEIGHT, WIDTH, layout } from "./layout.ts";
@@ -208,6 +208,7 @@ function fillShared(): void {
   $("from-print").checked = book.sender.print;
   for (const key of PARTY) $(`from-${key}`).value = book.sender[key];
   book.sender.joints.forEach((name, i) => { $(`from-joint${i}`).value = name; });
+  $("face").value = book.options.mincho ? "mincho" : "gothic";
   $("numbers").value = book.options.kanji ? "kanji" : "arabic";
   for (const key of OFFSETS) $(key).value = String(book.options[key]);
 }
@@ -238,6 +239,10 @@ for (let i = 0; i < JOINTS; i++) {
 }
 for (const key of PARTY) shared(`from-${key}`, "input", value => { book.sender[key] = value; });
 shared("from-print", "change", () => { book.sender.print = $("from-print").checked; });
+shared("face", "change", value => {
+  book.options.mincho = value === "mincho";
+  void applyFace();
+});
 shared("numbers", "change", value => { book.options.kanji = value === "kanji"; });
 for (const key of OFFSETS) {
   shared(key, "input", value => { book.options[key as keyof Options & typeof key] = parseOffset(value) ?? book.options[key]; });
@@ -300,8 +305,19 @@ function drawPreview(): void {
   drawCard($("card") as unknown as HTMLCanvasElement, layout(chosen, book, measure), Math.floor(Math.min(width, (height * WIDTH) / HEIGHT)));
 }
 
+// 選んだ書体で描き直す
+async function applyFace(): Promise<void> {
+  const { options } = book;
+  try {
+    await setFace(options.mincho);
+  } finally {
+    if (options === book.options) drawPreview();
+  }
+}
+
 // path に PDF を書く
 async function writePdf(path: string): Promise<boolean> {
+  await setFace(book.options.mincho);
   const pages = book.people.filter(p => p.print).map(p => layout(p, book, measure));
   making = true;
   drawCounts();
@@ -418,6 +434,7 @@ function show(next: Book, at: number): void {
   imported = new Set();
   chosen = null;
   fillShared();
+  void applyFace();
   drawPeople();
   choose(book.people[Math.max(0, Math.min(at, book.people.length - 1))] ?? null);
 }

@@ -8,7 +8,7 @@ export interface Joint { name: string; honor: string } // 姓が違うときは�
 interface Party { zip: string; address1: string; address2: string; company: string; family: string; given: string }
 export interface Person extends Party { dept: string; post: string; honor: string; joints: Joint[]; print: boolean }
 export interface Sender extends Party { joints: string[]; print: boolean }
-export interface Options { kanji: boolean; right: number; down: number; zipRight: number; zipDown: number } // 位置は mm
+export interface Options { mincho: boolean; kanji: boolean; right: number; down: number; zipRight: number; zipDown: number } // 位置は mm
 export interface Book { people: Person[]; sender: Sender; options: Options }
 
 export const HOME = "appdata/atena";
@@ -20,7 +20,7 @@ const party = (): Party => ({ zip: "", address1: "", address2: "", company: "", 
 export const newPerson = (): Person => ({ ...party(), dept: "", post: "", honor: HONORS[0], joints: Array.from({ length: JOINTS }, () => ({ name: "", honor: HONORS[0] })), print: true });
 export const newBook = (): Book => ({
   people: [], sender: { ...party(), joints: Array(JOINTS).fill(""), print: true },
-  options: { kanji: true, right: 0, down: 0, zipRight: 0, zipDown: 0 },
+  options: { mincho: false, kanji: true, right: 0, down: 0, zipRight: 0, zipDown: 0 },
 });
 
 export const fullName = (p: Party): string => [p.family, p.given].map(name => name.trim()).filter(Boolean).join(" ");

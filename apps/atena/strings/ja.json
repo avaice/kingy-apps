@@ -6,6 +6,7 @@
   "zip": "郵便番号:", "address1": "住所 1:", "address2": "住所 2:", "company": "会社名:", "dept": "部署:", "post": "役職:",
   "family": "姓:", "given": "名:", "honor": "敬称:", "joint": "連名:", "none": "なし",
   "printSender": "差出人を印刷する",
+  "face": "書体:", "gothic": "ゴシック体", "mincho": "明朝体",
   "numbers": "番地の数字:", "kanji": "漢数字", "arabic": "算用数字",
   "offsetAll": "位置の調整（mm）", "offsetZip": "差出人の郵便番号の調整（mm）", "right": "右へ:", "down": "下へ:",
   "count": "宛先: {n}", "chosen": "印刷: {n}",
