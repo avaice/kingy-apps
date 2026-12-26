@@ -1,4 +1,5 @@
 // CSV の列を、宛先の項目に当てはめる
+import { addressOf } from "./zip.ts";
 import { HONORS, JOINTS, fullName, narrow, newPerson, zipDigits, type Person } from "./book.ts";
 
 // 列の読み込み先。"" は読み込まない。同じ項目にした列はつなげる
@@ -147,6 +148,7 @@ export function read(row: string[], plan: Plan): Reading | null {
   const atWork = noHome && work.join("") !== "";
   [p.address1, p.address2] = atWork ? work : home;
   p.zip = zipOf(atWork ? words("workZip") : words("zip") || (noHome ? words("workZip") : ""));
+  if (p.address1 + p.address2 === "") p.address1 = addressOf(p.zip);
   // 会社の住所が別にあれば、自宅あてに会社名は付けない
   if (noHome || fullName(p) === "" || !plan.columns.has("workAddress1") && !plan.columns.has("workAddress2")) {
     p.company = words("company");

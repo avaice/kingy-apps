@@ -1,4 +1,4 @@
-import { HOME, HONORS, JOINTS, fullName, load, makeHome, narrow, newBook, newPerson, outdated, parseOffset, save, zipDigits, type Book, type Options, type Person } from "./book.ts";
+import { HOME, HONORS, JOINTS, fullName, load, makeHome, narrow, newBook, newPerson, outdated, parseOffset, save, zipDigits, type Book, type Options, type Person, type Sender } from "./book.ts";
 import { keyOf } from "./columns.ts";
 import { decodeText, parseCsv } from "./csv.ts";
 import { drawCard, measure } from "./draw.ts";
@@ -6,6 +6,7 @@ import { cancelFile, chooseFile, choosing } from "./files.ts";
 import { acceptImport, cancelImport, chooseColumns, importing } from "./importer.ts";
 import { HEIGHT, WIDTH, layout } from "./layout.ts";
 import { makePdf } from "./pdf.ts";
+import { addressOf, loadZip } from "./zip.ts";
 import { $, busy, make, message, os, t } from "./ui.ts";
 
 const SAVE_MS = 400; // 入力が止まってから保存するまで
@@ -141,6 +142,7 @@ async function importCsv(): Promise<void> {
   if (bytes === null) return void await message(t("noRead"));
   const rows = parseCsv(decodeText(bytes));
   if (rows.length === 0) return void await message(t("noRows"));
+  await loadZip();
   const readings = await chooseColumns(rows);
   if (readings === null) return;
   const known = new Set(book.people.map(keyOf));
@@ -241,6 +243,34 @@ for (const key of OFFSETS) {
   shared(key, "input", value => { book.options[key as keyof Options & typeof key] = parseOffset(value) ?? book.options[key]; });
   $(key).addEventListener("blur", () => { $(key).value = String(book.options[key]); }); // 数でなければ戻す
 }
+
+// 7 桁そろったら、住所 1 が空か、前に補った住所のままのときだけ補う
+function completeZip(side: string, get: () => Person | Sender | null): void {
+  const filled = new WeakMap<Person | Sender, string>();
+  $(`${side}-zip`).addEventListener("focusin", () => void loadZip());
+  // Tab で入ると全部選ばれるので、続きを打てるように入れ直して、カーソルを後ろへ置く
+  $(`${side}-address1`).addEventListener("focusin", () => {
+    const target = get();
+    if (target === null || target.address1 === "" || target.address1 !== filled.get(target)) return;
+    $(`${side}-address1`).value = "";
+    requestAnimationFrame(() => requestAnimationFrame(() => { $(`${side}-address1`).value = get()?.address1 ?? ""; }));
+  });
+  $(`${side}-zip`).addEventListener("input", async () => {
+    const target = get();
+    if (target === null) return;
+    const zip = zipDigits(target.zip);
+    if (zip.length < 7) return;
+    await loadZip();
+    if (zipDigits(target.zip) !== zip || target.address1 !== "" && target.address1 !== filled.get(target)) return;
+    const address = addressOf(zip);
+    if (address === "" || address === target.address1) return;
+    filled.set(target, target.address1 = address);
+    if (get() === target) $(`${side}-address1`).value = address;
+    changed();
+  });
+}
+completeZip("to", () => chosen);
+completeZip("from", () => book.sender);
 
 // ---- タブ ----
 const tabs = Array.from(document.querySelectorAll(".tab")) as HTMLElement[];
