@@ -1,4 +1,4 @@
-// CSV と TSV を読む
+// CSV と TSV を読み書きする
 export function decodeText(bytes: Uint8Array): string {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
@@ -50,4 +50,10 @@ export function parseCsv(text: string): string[][] {
   }
   if (row.some(Boolean)) rows.push(row);
   return rows;
+}
+
+// 表計算ソフトが文字コードを見分けられるよう、BOM を付ける
+export function makeCsv(rows: string[][]): string {
+  const field = (text: string): string => (/[",\r\n]|^\s|\s$/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
+  return `\ufeff${rows.map(row => `${row.map(field).join(",")}\r\n`).join("")}`;
 }

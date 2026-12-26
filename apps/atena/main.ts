@@ -1,6 +1,6 @@
-import { HOME, HONORS, JOINTS, fullName, load, makeHome, narrow, newBook, newPerson, outdated, parseOffset, parseSize, save, zipDigits, type Book, type Person, type Sender } from "./book.ts";
-import { freshOf } from "./columns.ts";
-import { decodeText, parseCsv } from "./csv.ts";
+import { HOME, HONORS, JOINTS, fullName, load, makeHome, narrow, newBook, newPerson, outdated, parseOffset, parseSize, printed, save, zipDigits, type Book, type Person, type Sender } from "./book.ts";
+import { freshOf, rowsOf } from "./columns.ts";
+import { decodeText, makeCsv, parseCsv } from "./csv.ts";
 import { drawCard, measure, setFace } from "./draw.ts";
 import { cancelFile, chooseFile, choosing } from "./files.ts";
 import { acceptImport, cancelImport, chooseColumns, importing } from "./importer.ts";
@@ -56,6 +56,7 @@ function changed(): void {
   unsaved = true;
   clearTimeout(timer);
   timer = setTimeout(flush, SAVE_MS);
+  drawCounts();
   drawPreview();
 }
 
@@ -83,17 +84,17 @@ function toggle(p: Person): void {
   p.print = !p.print;
   const box = rowOf(p)?.querySelector(".box");
   if (box) box.className = p.print ? "box on" : "box";
-  drawCounts();
   changed();
 }
 
 function drawCounts(): void {
-  const count = book.people.filter(p => p.print).length;
+  const count = printed(book).length;
   $("s-count").textContent = t("count", { n: book.people.length });
   $("s-chosen").textContent = t("chosen", { n: count });
   $("all").checked = shown.length > 0 && shown.every(p => p.print);
   $("all").disabled = shown.length === 0;
   $("delete").disabled = chosen === null;
+  $("export").disabled = book.people.length === 0;
   $("undo-import").style.display = book.people.some(p => imported.has(p)) ? "" : "none";
   $("print").disabled = $("save-pdf").disabled = count === 0 || making;
 }
@@ -161,6 +162,12 @@ async function importCsv(): Promise<void> {
   }
   $("rows").focus();
   if (notes.length > 0) await message([t("importAdded", { n: fresh.length }), ...notes].join("\n"));
+}
+
+async function exportCsv(): Promise<void> {
+  if ($("export").disabled) return;
+  const path = await chooseFile(`${t("title")}.csv`);
+  if (path !== null && !os.writeFile(path, makeCsv(rowsOf(book.people)))) await message(t("saveFailed"));
 }
 
 async function undoImport(): Promise<void> {
@@ -328,7 +335,7 @@ async function applyFace(): Promise<void> {
 // path に PDF を書く
 async function writePdf(path: string): Promise<boolean> {
   await setFace(book.options.mincho);
-  const pages = book.people.filter(p => p.print).map(p => layout(p, book, measure));
+  const pages = printed(book).map(p => layout(p, book, measure));
   making = true;
   drawCounts();
   try {
@@ -360,6 +367,7 @@ async function savePdf(): Promise<void> {
 // ---- 操作 ----
 $("add").addEventListener("click", add);
 $("import").addEventListener("click", () => void importCsv());
+$("export").addEventListener("click", () => void exportCsv());
 $("undo-import").addEventListener("click", () => void undoImport());
 $("delete").addEventListener("click", () => void remove());
 $("print").addEventListener("click", () => void print());
