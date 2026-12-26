@@ -1,16 +1,18 @@
-import { HOME, HONORS, JOINTS, fullName, load, makeHome, narrow, newBook, newPerson, outdated, parseOffset, save, zipDigits, type Book, type Options, type Person } from "./book.ts";
-import { keyOf } from "./columns.ts";
+import { HOME, HONORS, JOINTS, fullName, load, makeHome, narrow, newBook, newPerson, outdated, parseOffset, parseSize, save, zipDigits, type Book, type Person, type Sender } from "./book.ts";
+import { freshOf } from "./columns.ts";
 import { decodeText, parseCsv } from "./csv.ts";
-import { drawCard, measure } from "./draw.ts";
+import { drawCard, measure, setFace } from "./draw.ts";
 import { cancelFile, chooseFile, choosing } from "./files.ts";
 import { acceptImport, cancelImport, chooseColumns, importing } from "./importer.ts";
 import { HEIGHT, WIDTH, layout } from "./layout.ts";
 import { makePdf } from "./pdf.ts";
+import { addressOf, loadZip } from "./zip.ts";
 import { $, busy, make, message, os, t } from "./ui.ts";
 
 const SAVE_MS = 400; // 入力が止まってから保存するまで
 const PARTY = ["zip", "address1", "address2", "company", "family", "given"] as const;
-const OFFSETS = ["right", "down", "zipRight", "zipDown"] as const;
+const NUMBERS = { size: parseSize, right: parseOffset, down: parseOffset, zipRight: parseOffset, zipDown: parseOffset };
+const NUMBER_KEYS = Object.keys(NUMBERS) as (keyof typeof NUMBERS)[];
 
 let book: Book = newBook();
 let chosen: Person | null = null; // 編集している宛先
@@ -141,13 +143,10 @@ async function importCsv(): Promise<void> {
   if (bytes === null) return void await message(t("noRead"));
   const rows = parseCsv(decodeText(bytes));
   if (rows.length === 0) return void await message(t("noRows"));
+  await loadZip();
   const readings = await chooseColumns(rows);
   if (readings === null) return;
-  const known = new Set(book.people.map(keyOf));
-  const fresh = readings.filter(({ person }) => {
-    const key = keyOf(person);
-    return !known.has(key) && known.add(key);
-  });
+  const fresh = freshOf(readings, book.people);
   const notes = [];
   if (fresh.length < readings.length) notes.push(t("importKnown", { n: readings.length - fresh.length }));
   const dropped = fresh.filter(reading => reading.dropped).length;
@@ -206,8 +205,9 @@ function fillShared(): void {
   $("from-print").checked = book.sender.print;
   for (const key of PARTY) $(`from-${key}`).value = book.sender[key];
   book.sender.joints.forEach((name, i) => { $(`from-joint${i}`).value = name; });
+  $("face").value = book.options.mincho ? "mincho" : "gothic";
   $("numbers").value = book.options.kanji ? "kanji" : "arabic";
-  for (const key of OFFSETS) $(key).value = String(book.options[key]);
+  for (const key of NUMBER_KEYS) $(key).value = String(book.options[key]);
 }
 
 function person(id: string, event: string, set: (p: Person, value: string) => void): void {
@@ -236,11 +236,56 @@ for (let i = 0; i < JOINTS; i++) {
 }
 for (const key of PARTY) shared(`from-${key}`, "input", value => { book.sender[key] = value; });
 shared("from-print", "change", () => { book.sender.print = $("from-print").checked; });
+shared("face", "change", value => {
+  book.options.mincho = value === "mincho";
+  void applyFace();
+});
 shared("numbers", "change", value => { book.options.kanji = value === "kanji"; });
-for (const key of OFFSETS) {
-  shared(key, "input", value => { book.options[key as keyof Options & typeof key] = parseOffset(value) ?? book.options[key]; });
-  $(key).addEventListener("blur", () => { $(key).value = String(book.options[key]); }); // 数でなければ戻す
+for (const key of NUMBER_KEYS) {
+  shared(key, "input", value => { book.options[key] = NUMBERS[key](value) ?? book.options[key]; });
+  $(key).addEventListener("blur", () => { $(key).value = String(book.options[key]); }); // 使えなければ戻す
 }
+
+// 7 桁そろったら、住所 1 が空か、前に補った住所のままのときだけ補う
+function completeZip(side: string, get: () => Person | Sender | null): void {
+  const filled = new WeakMap<Person | Sender, string>();
+  // 読み込んだ CSV や保存した住所録で、前に補った住所も見分ける
+  $(`${side}-zip`).addEventListener("focusin", async () => {
+    const target = get();
+    const [zip, address] = [zipDigits(target?.zip ?? ""), target?.address1 ?? ""];
+    await loadZip();
+    if (target !== null && address !== "" && address === addressOf(zip)) filled.set(target, address);
+  });
+  // Tab で入ると全部選ばれるので、続きを打てるように入れ直して、カーソルを後ろへ置く
+  $(`${side}-address1`).addEventListener("focusin", () => {
+    const target = get();
+    if (target === null || target.address1 === "" || target.address1 !== filled.get(target)) return;
+    const address = target.address1;
+    $(`${side}-address1`).value = "";
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (target.address1 !== address) { // 入れ直す前に打ったもの
+        target.address1 = address + target.address1;
+        changed();
+      }
+      if (get() === target) $(`${side}-address1`).value = target.address1;
+    }));
+  });
+  $(`${side}-zip`).addEventListener("input", async () => {
+    const target = get();
+    if (target === null) return;
+    const zip = zipDigits(target.zip);
+    if (zip.length < 7) return;
+    await loadZip();
+    if (zipDigits(target.zip) !== zip || target.address1 !== "" && target.address1 !== filled.get(target)) return;
+    const address = addressOf(zip);
+    if (address === target.address1) return;
+    filled.set(target, target.address1 = address);
+    if (get() === target) $(`${side}-address1`).value = address;
+    changed();
+  });
+}
+completeZip("to", () => chosen);
+completeZip("from", () => book.sender);
 
 // ---- タブ ----
 const tabs = Array.from(document.querySelectorAll(".tab")) as HTMLElement[];
@@ -270,8 +315,19 @@ function drawPreview(): void {
   drawCard($("card") as unknown as HTMLCanvasElement, layout(chosen, book, measure), Math.floor(Math.min(width, (height * WIDTH) / HEIGHT)));
 }
 
+// 選んだ書体で描き直す
+async function applyFace(): Promise<void> {
+  const { options } = book;
+  try {
+    await setFace(options.mincho);
+  } finally {
+    if (options === book.options) drawPreview();
+  }
+}
+
 // path に PDF を書く
 async function writePdf(path: string): Promise<boolean> {
+  await setFace(book.options.mincho);
   const pages = book.people.filter(p => p.print).map(p => layout(p, book, measure));
   making = true;
   drawCounts();
@@ -388,6 +444,7 @@ function show(next: Book, at: number): void {
   imported = new Set();
   chosen = null;
   fillShared();
+  void applyFace();
   drawPeople();
   choose(book.people[Math.max(0, Math.min(at, book.people.length - 1))] ?? null);
 }

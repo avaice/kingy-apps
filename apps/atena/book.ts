@@ -8,19 +8,20 @@ export interface Joint { name: string; honor: string } // 姓が違うときは�
 interface Party { zip: string; address1: string; address2: string; company: string; family: string; given: string }
 export interface Person extends Party { dept: string; post: string; honor: string; joints: Joint[]; print: boolean }
 export interface Sender extends Party { joints: string[]; print: boolean }
-export interface Options { kanji: boolean; right: number; down: number; zipRight: number; zipDown: number } // 位置は mm
+export interface Options { mincho: boolean; kanji: boolean; size: number; right: number; down: number; zipRight: number; zipDown: number } // 大きさは %、位置は mm
 export interface Book { people: Person[]; sender: Sender; options: Options }
 
 export const HOME = "appdata/atena";
 const FILE = `${HOME}/book.json`;
 const PART = `${HOME}/book.part`; // 書き終えてから、FILE と置き換える
 const OFFSET_MAX = 30;
+const SIZES = [50, 150];
 
 const party = (): Party => ({ zip: "", address1: "", address2: "", company: "", family: "", given: "" });
 export const newPerson = (): Person => ({ ...party(), dept: "", post: "", honor: HONORS[0], joints: Array.from({ length: JOINTS }, () => ({ name: "", honor: HONORS[0] })), print: true });
 export const newBook = (): Book => ({
   people: [], sender: { ...party(), joints: Array(JOINTS).fill(""), print: true },
-  options: { kanji: true, right: 0, down: 0, zipRight: 0, zipDown: 0 },
+  options: { mincho: false, kanji: true, size: 100, right: 0, down: 0, zipRight: 0, zipDown: 0 },
 });
 
 export const fullName = (p: Party): string => [p.family, p.given].map(name => name.trim()).filter(Boolean).join(" ");
@@ -29,12 +30,21 @@ const digit = (c: string): string => String.fromCharCode(c.charCodeAt(0) - 0xfee
 export const narrow = (text: string): string => text.replace(/[０-９]/g, digit);
 export const zipDigits = (text: string): string => narrow(text).replace(/\D/g, "").slice(0, 7);
 
-// 入力された mm。数でなければ null
-export function parseOffset(text: string): number | null {
+function parseNumber(text: string): number | null {
   const typed = narrow(text).replace(/[－−ー]/g, "-").replace(/．/g, ".").trim();
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(typed)) return typed === "" ? 0 : null;
-  const value = Number(typed);
-  return Math.abs(value) <= OFFSET_MAX ? value : null;
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(typed) ? Number(typed) : null;
+}
+
+// 入力された mm。使えなければ null
+export function parseOffset(text: string): number | null {
+  const value = text.trim() === "" ? 0 : parseNumber(text);
+  return value !== null && Math.abs(value) <= OFFSET_MAX ? value : null;
+}
+
+// 入力された %。使えなければ null
+export function parseSize(text: string): number | null {
+  const value = parseNumber(text);
+  return value !== null && value >= SIZES[0] && value <= SIZES[1] ? value : null;
 }
 
 // 形が合わなければ例外。知らない項目は捨てる
