@@ -34,14 +34,15 @@ function flush(): boolean {
 
 // ほかのウィンドウが先に保存していた
 async function askOverwrite(): Promise<void> {
-  const answer = await message(t("askOverwrite"), [{ label: t("overwriteYes"), value: "yes" }, { label: t("reload"), value: "" }]);
-  const next = answer === "yes" ? null : load();
-  if (next !== null) {
-    unsaved = false;
-    show(next, book.people.indexOf(chosen as Person));
-  } else {
+  const answer = await message(t("askOverwrite"), [{ label: t("overwriteYes"), value: "overwrite" }, { label: t("reload"), value: "reload" }, { label: t("cancel"), value: "" }]);
+  if (answer === "overwrite") {
     unsaved = !save(book);
     if (unsaved) await message(t("saveFailed"));
+  } else if (answer === "reload") {
+    const next = load();
+    if (next === null) return void await message(t("loadFailed"));
+    unsaved = false;
+    show(next, book.people.indexOf(chosen as Person));
   }
 }
 

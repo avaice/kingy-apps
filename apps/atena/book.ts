@@ -60,7 +60,11 @@ export const outdated = (): boolean => os.readFile(FILE) !== last;
 // 読めなければ null
 export function load(): Book | null {
   const text = os.readFile(FILE);
-  if (text === null) return os.size(FILE) === null ? newBook() : null;
+  if (text === null) {
+    if (os.size(FILE) !== null) return null;
+    last = null;
+    return newBook();
+  }
   try {
     const { people, ...rest } = JSON.parse(text);
     if (!Array.isArray(people)) return null;
