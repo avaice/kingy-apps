@@ -1,0 +1,25 @@
+{
+  "size": [860, 540],
+  "steps": [
+    "wait 200", "shot empty",
+    "key Ctrl+n", "text 1000005", "key Tab", "text Marunouchi 1-2-10", "key Tab", "text Sunny Heights A-203", "key Tab 4", "text Yamada", "key Tab", "text Taro", "key Tab 2", "text Hanako", "wait 100",
+    "key Ctrl+n", "text 530-0001", "key Tab", "text Umeda 3-1", "key Tab 2", "text ACME", "key Tab", "text Sales", "key Tab 4", "key Down", "key Enter", "wait 100",
+    "key Ctrl+n", "key Tab 6", "text Suzuki", "wait 100",
+    "click .tab:nth-child(2)", "click #from-zip", "text 2310017", "key Tab", "text Minato 1-1", "key Tab 3", "text Tanaka", "key Tab", "text Ichiro", "wait 100", "shot sender",
+    "click .tab:nth-child(3)", "click #right", "key Ctrl+a", "text -1.5", "click #zipDown", "key Ctrl+a", "text 2", "key Tab", "wait 100", "shot layout",
+    "click .person:nth-child(3)", "key Delete", "wait 200", "shot delete", "key Enter", "wait 200",
+    "key Space", "key Up", "click .tab:nth-child(1)", "wait 100", "shot recipient",
+    "click #search", "text acme", "wait 100", "key Ctrl+a", "key Delete", "wait 600",
+    "key Ctrl+p", "wait 1000",
+    "click #save-pdf", "wait 200", "shot save", "key Enter", "wait 1000",
+    "click #save-pdf", "wait 200", "key Enter", "wait 200", "key Esc", "wait 100", "key Esc", "wait 100"
+  ],
+  "expect": [
+    {"text": "#s-count", "is": "Recipients: 2"},
+    {"text": "#s-chosen", "is": "To print: 1"},
+    {"text": "#s-state", "is": ""},
+    {"text": "#rows .sel span", "is": "Yamada Taro"},
+    {"text": "#file-list k-item", "is": "Postcards.pdf"},
+    {"file": "appdata/atena/book.json", "is": "{\"people\":[{\"zip\":\"1000005\",\"address1\":\"Marunouchi 1-2-10\",\"address2\":\"Sunny Heights A-203\",\"company\":\"\",\"family\":\"Yamada\",\"given\":\"Taro\",\"dept\":\"\",\"post\":\"\",\"honor\":\"様\",\"joints\":[{\"name\":\"Hanako\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"}],\"print\":true},{\"zip\":\"530-0001\",\"address1\":\"Umeda 3-1\",\"address2\":\"\",\"company\":\"ACME\",\"family\":\"\",\"given\":\"\",\"dept\":\"Sales\",\"post\":\"\",\"honor\":\"御中\",\"joints\":[{\"name\":\"\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"},{\"name\":\"\",\"honor\":\"様\"}],\"print\":false}],\"sender\":{\"zip\":\"2310017\",\"address1\":\"Minato 1-1\",\"address2\":\"\",\"company\":\"\",\"family\":\"Tanaka\",\"given\":\"Ichiro\",\"joints\":[\"\",\"\",\"\"],\"print\":true},\"options\":{\"kanji\":true,\"right\":-1.5,\"down\":0,\"zipRight\":0,\"zipDown\":2}}"}
+  ]
+}

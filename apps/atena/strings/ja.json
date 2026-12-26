@@ -1,0 +1,20 @@
+{
+  "title": "はがき宛名",
+  "add": "追加", "delete": "削除", "savePdf": "PDF に保存...", "print": "印刷...",
+  "search": "検索:", "all": "すべて印刷する", "unnamed": "（名前なし）",
+  "to": "宛先", "from": "差出人", "layout": "配置",
+  "zip": "郵便番号:", "address1": "住所 1:", "address2": "住所 2:", "company": "会社名:", "dept": "部署:", "post": "役職:",
+  "family": "姓:", "given": "名:", "honor": "敬称:", "joint": "連名:", "none": "なし",
+  "printSender": "差出人を印刷する",
+  "numbers": "番地の数字:", "kanji": "漢数字", "arabic": "算用数字",
+  "offsetAll": "位置の調整（mm）", "offsetZip": "差出人の郵便番号の調整（mm）", "right": "右へ:", "down": "下へ:",
+  "count": "宛先: {n}", "chosen": "印刷: {n}",
+  "making": "作成中… {n}/{all}",
+  "deleteText": "「{name}」を削除しますか？",
+  "ok": "OK", "cancel": "キャンセル", "close": "閉じる",
+  "pdfName": "はがき宛名", "saveTitle": "PDF に保存", "saveButton": "保存", "fileName": "ファイル名:",
+  "overwrite": "「{name}」は既にあります。上書きしますか？",
+  "badName": "この名前は使えません", "userSpace": "ユーザー領域", "usbDrive": "USB ドライブ",
+  "loadFailed": "住所録を読み込めませんでした", "saveFailed": "保存できませんでした", "askClose": "住所録を保存できていません。閉じますか？",
+  "noPrint": "印刷アプリを開けませんでした"
+}
